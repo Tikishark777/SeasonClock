@@ -1,6 +1,6 @@
 # Season Clock — Evolving Holiday & Celebration Display
 
-**Version 0.4.0 test build — original independent project branding by John Christensen (@Tikishark777).**
+**Version 0.6.0 test build — original independent project branding by John Christensen (@Tikishark777).**
 
 **Season Clock** combines an international clock on the left 1.28-inch round GC9A01 screen with an elegant living seasonal scene on the right. Designed for a 30-pin ESP-WROOM-32 and two 240 × 240 displays. It shares the proven display wiring of SkyOrb, but is a separate firmware and future original housing project.
 
@@ -27,7 +27,8 @@ Christmas has a growing set of warm tree lights, a star, snowflakes and presents
 
 ### Calendar and regions
 
-- Six regions: United States, United Kingdom, Republic of Ireland, Canada, Australia and France.
+- Nine countries: United States, United Kingdom, Ireland, Canada, Australia, Germany, Sweden, Norway and Denmark.
+- Local weather from Open-Meteo, updated every 15 minutes.
 - Automatic mode selects the next relevant regional occasion plus any saved personal occasion.
 - Manual mode normally lists holidays relevant to the selected region. Enable **Show worldwide holidays** to select international celebrations such as U.S. Independence Day from Ireland.
 - Irish dates include St. Patrick's Day, St. Brigid's Day, May/June/August/October bank holidays, Easter-related dates and St. Stephen's Day.
