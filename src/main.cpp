@@ -19,6 +19,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
 #include "web_ui.h"
+#include "band_canvas.h"
 
 static constexpr int CLK_CS=16, CLK_DC=17, CLK_RST=21;
 static constexpr int HOL_CS=5, HOL_DC=2, HOL_RST=4;
@@ -109,6 +110,17 @@ static constexpr int CUSTOM_START=H_COUNT, TOTAL_HOLIDAYS=H_COUNT+3;
 Adafruit_GC9A01A clockTft(CLK_CS,CLK_DC,CLK_RST);
 Adafruit_GC9A01A holidayTft(HOL_CS,HOL_DC,HOL_RST);
 WebServer server(80);
+static BandCanvas band; // Shared by both screens; only loop() draws.
+// draw() runs once per strip, so it must produce the same picture every time:
+// read the clock, millis() and Wi-Fi state BEFORE calling present().
+template <typename Draw>
+void present(Adafruit_GC9A01A &tft,Draw draw){
+  for(int16_t top=0;top<BandCanvas::SIZE;top+=BandCanvas::ROWS){
+    band.startBand(top);
+    draw(band);
+    tft.drawRGBBitmap(0,top,band.pixels(),BandCanvas::SIZE,BandCanvas::ROWS);
+  }
+}
 Preferences prefs;
 SemaphoreHandle_t guard;
 Settings cfg;
@@ -1046,8 +1058,9 @@ void ring(Adafruit_GFX &t,uint16_t outer,uint16_t inner){
 String formatDay(CalendarDate d){
   char out[24];snprintf(out,sizeof(out),"%02d/%02d/%04d",d.month,d.day,d.year);return String(out);
 }
-void renderClock(const Settings &c,int holidayTheme){
-  time_t now=time(nullptr);uint16_t accent=primaryColor(holidayTheme),second=secondaryColor(holidayTheme);
+void drawClock(Adafruit_GFX &clockTft,const Settings &c,int holidayTheme,
+               time_t now,bool showIp,const String &ip){
+  uint16_t accent=primaryColor(holidayTheme),second=secondaryColor(holidayTheme);
   clockTft.fillScreen(BLACK);ring(clockTft,accent,second);
   if(now<1700000000){center(clockTft,"SYNCING TIME",102,2,WHITE);return;}
   struct tm t;dateTimeLocal(now,c,t);
@@ -1065,16 +1078,25 @@ void renderClock(const Settings &c,int holidayTheme){
   else if(c.dateFormat==1)snprintf(buf,sizeof(buf),"%02d/%02d/%04d",t.tm_mday,t.tm_mon+1,t.tm_year+1900);
   else snprintf(buf,sizeof(buf),"%04d-%02d-%02d",t.tm_year+1900,t.tm_mon+1,t.tm_mday);
   // Show the IP IN PLACE OF the date during setup, not below the visible dial.
-  if(WiFi.status()==WL_CONNECTED&&(millis()<30000UL||!c.locationSet))
-    center(clockTft,WiFi.localIP().toString(),195,1,DIM,154);
+  if(showIp)center(clockTft,ip,195,1,DIM,154);
   else center(clockTft,String(buf),195,1,second);
 }
-void rightFrame(uint16_t main,uint16_t alt){
-  holidayTft.fillScreen(BLACK);ring(holidayTft,main,alt);
+void renderClock(const Settings &c,int holidayTheme){
+  const time_t now=time(nullptr);
+  const bool showIp=WiFi.status()==WL_CONNECTED&&(millis()<30000UL||!c.locationSet);
+  const String ip=showIp?WiFi.localIP().toString():String();
+  present(clockTft,[&](Adafruit_GFX &t){drawClock(t,c,holidayTheme,now,showIp,ip);});
+}
+void rightFrame(Adafruit_GFX &t,uint16_t main,uint16_t alt){
+  t.fillScreen(BLACK);ring(t,main,alt);
 }
 String dateShort(CalendarDate d){static const char *months[]={"","JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"};char b[20];snprintf(b,sizeof(b),"%s %d",months[clampI(d.month,1,12)],d.day);return String(b);}
 // Short screen labels keep important words legible at 2x rather than
 // shrinking entire lines to the 1x system font.
+bool remembranceDay(int id){
+  return id==H_MEMORIALUS||id==H_VETERANSUS||id==H_REMEMBRANCE||id==H_ANZAC||
+         id==H_ARMISTICEFR||id==H_REMEMBRANCESUNDAY;
+}
 String displayName(int id,const Settings &c){
   switch(id){
     case H_CHRISTMAS:return "CHRISTMAS";
@@ -1117,12 +1139,16 @@ String displayName(int id,const Settings &c){
     case H_JUNEBANK:return "JUNE BANK DAY";
     case H_AUGBANK:return "AUG BANK DAY";
     case H_OCTBANK:return "OCT BANK DAY";
+    case H_REMEMBRANCESUNDAY:return "REMEMBRANCE";
+    case H_SPRINGBANKUK:return "SPRING BANK DAY";
+    case H_PENTECOST:return "PENTECOST";
+    case H_IMBOLC:return "IMBOLC";
     default:return holidayName(id,c);
   }
 }
 // The circular display can only hold a short, prominent message. Detailed facts
 // live on the phone dashboard rather than in 1-pixel-tiny on-device pages.
-void viewHoliday(const Settings &c,const HolidayPick &pick,int view,uint32_t beat,
+void viewHoliday(Adafruit_GFX &holidayTft,const Settings &c,const HolidayPick &pick,int view,uint32_t beat,
                  CalendarDate today){
   const int id=pick.id;
   const uint8_t stage=c.testStage>=0?(uint8_t)clampI(c.testStage,0,4):sceneStage(pick.days);
@@ -1130,7 +1156,7 @@ void viewHoliday(const Settings &c,const HolidayPick &pick,int view,uint32_t bea
   const bool seasonal=c.seasonalScenes && c.autoHoliday && pick.days>30;
   const uint8_t visualTheme=seasonal?seasonTheme(today,c.region):eventTheme;
   const uint16_t main=primaryColor(visualTheme),alt=secondaryColor(visualTheme);
-  rightFrame(main,alt);
+  rightFrame(holidayTft,main,alt);
   // A larger title and strong contrast; the scene is the visual focus.
   String title=seasonal?(visualTheme==9?"SPRING":visualTheme==10?"SUMMER":visualTheme==11?"AUTUMN":"WINTER"):
     displayName(id,c);
@@ -1145,7 +1171,8 @@ void viewHoliday(const Settings &c,const HolidayPick &pick,int view,uint32_t bea
   }else if(view==2 || pick.days==0){ // Celebration / greeting
     if(pick.days==0){
       String shortGreeting=(id==H_CHRISTMAS?"MERRY CHRISTMAS":id==H_HALLOWEEN?"HAPPY HALLOWEEN":
-        id==H_EASTER?"HAPPY EASTER":id==H_NEWYEAR?"HAPPY NEW YEAR": "CELEBRATE TODAY");
+        id==H_EASTER?"HAPPY EASTER":id==H_NEWYEAR?"HAPPY NEW YEAR":
+        remembranceDay(id)?"WE REMEMBER":id==H_GOODFRIDAY?"GOOD FRIDAY":"CELEBRATE TODAY");
       wrapped(holidayTft,shortGreeting,156,2,20,2,WHITE);
     }else{
       center(holidayTft,"COMING SOON",165,2,WHITE,156);
@@ -1161,8 +1188,8 @@ void viewHoliday(const Settings &c,const HolidayPick &pick,int view,uint32_t bea
   }
 }
 
-void viewUpcoming(const Settings &c,CalendarDate today){
-  rightFrame(0x6EFB,0x28C8);
+void viewUpcoming(Adafruit_GFX &holidayTft,const Settings &c,CalendarDate today){
+  rightFrame(holidayTft,0x6EFB,0x28C8);
   center(holidayTft,"UP NEXT",37,2,0x6EFB);
   int32_t origin=daysFromCivil(today.year,today.month,today.day);
   bool used[TOTAL_HOLIDAYS]={};
@@ -1190,10 +1217,14 @@ void viewUpcoming(const Settings &c,CalendarDate today){
 void renderRight(const Settings &c,CalendarDate today){
   int mode=c.view;
   if(mode==4)mode=(millis()/((uint32_t)c.rotateSeconds*1000UL))%4;
-  if(mode==3){viewUpcoming(c,today);return;}
+  if(mode==3){present(holidayTft,[&](Adafruit_GFX &t){viewUpcoming(t,c,today);});return;}
   HolidayPick pick=nextHoliday(today,c,c.autoHoliday?0:1);
-  if(pick.id<0){rightFrame(0x6EFB,0x2452);center(holidayTft,"ADD A HOLIDAY",103,2,WHITE);return;}
-  viewHoliday(c,pick,mode,millis()/650UL,today);
+  if(pick.id<0){
+    present(holidayTft,[](Adafruit_GFX &t){rightFrame(t,0x6EFB,0x2452);center(t,"ADD A HOLIDAY",103,2,WHITE);});
+    return;
+  }
+  const uint32_t beat=millis()/650UL;
+  present(holidayTft,[&](Adafruit_GFX &t){viewHoliday(t,c,pick,mode,beat,today);});
 }
 void jsonReply(JsonDocument &d,int code=200){String out;serializeJson(d,out);server.send(code,"application/json",out);}
 void bad(const String &s){JsonDocument d;d["error"]=s;jsonReply(d,400);}
@@ -1343,13 +1374,13 @@ void loop(){
   }
   int mode=c.view==4?(int)((now/((uint32_t)c.rotateSeconds*1000UL))%4):c.view;
   int32_t dnum=daysFromCivil(today.year,today.month,today.day);
-  // Animation frames run about once per 650ms. Direct TFT drawing may still
-  // flicker slightly; the physical display is the final performance check.
+  // Animation frames run about once per 650ms.
   uint32_t minimum=((mode==0||mode==1||mode==2) && c.motionEnabled)?650UL:30000UL;
   if(refreshHoliday||mode!=previousMode||chosen.id!=previousId||dnum!=previousDate||now-prevRight>=minimum){
     previousMode=mode;previousId=chosen.id;previousDate=dnum;prevRight=now;
     refreshHoliday=false;
-    if(utc<=1700000000){rightFrame(0x6EFB,0x2452);center(holidayTft,"SYNCING TIME",106,2,WHITE);}
+    if(utc<=1700000000)
+      present(holidayTft,[](Adafruit_GFX &t){rightFrame(t,0x6EFB,0x2452);center(t,"SYNCING TIME",106,2,WHITE);});
     else renderRight(c,today);
   }
   if(now-prevWifi>=5000){
