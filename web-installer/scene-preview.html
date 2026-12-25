@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Season Clock — Scene Storyboard</title>
+<style>
+:root{color-scheme:dark;--bg:#0b171d;--ink:#f4ead7;--muted:#a5b8b6;--gold:#dfc78f}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#315047,#0b171d 68%);color:var(--ink);font:16px/1.55 system-ui,sans-serif;padding:20px}
+main{max-width:850px;margin:auto}header{margin:20px 0 30px}a{color:var(--gold)}h1{font:600 clamp(2.2rem,6vw,3.5rem)/1.1 Georgia,serif;color:#e9d8b2;margin:10px 0}p{color:var(--muted)}.eyebrow{letter-spacing:.18em;text-transform:uppercase;color:#91bda7;font-size:.75rem;font-weight:700}
+.panel{border:1px solid #55706b;background:#14252b;border-radius:20px;padding:26px;margin:20px 0}.preview{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:35px}
+canvas{width:min(80vw,310px);height:min(80vw,310px);border-radius:50%;box-shadow:0 0 0 7px #1a3235,0 0 0 10px #b8a579,0 20px 60px #0009;image-rendering:auto}
+.controls{min-width:245px;max-width:300px;flex:1}label{display:block;margin:15px 0 5px;font-weight:700;color:#ddd0b6}select,input{width:100%;background:#09171c;color:var(--ink);border:1px solid #667b74;border-radius:9px;padding:10px;font:inherit}input[type=range]{accent-color:var(--gold)}.small{font-size:.86rem}.status{background:#0b1920;padding:12px 15px;border-radius:9px;color:#e8d6b4;margin-top:15px}.tip{font-size:.9rem}
+</style></head><body><main><header><a href="index.html">Back to Season Clock</a><div class="eyebrow">Design preview · v0.3.0</div><h1>Every celebration has a story.</h1><p>Explore the scene progression. These browser sketches illustrate the concept; the ESP32 firmware draws its own lightweight graphics for the 240×240 circular TFT.</p></header>
+<section class="panel"><div class="preview"><canvas id="dial" width="240" height="240" aria-label="Preview of evolving seasonal artwork"></canvas><div class="controls"><label for="holiday">Choose a celebration</label><select id="holiday"><option value="christmas">Christmas</option><option value="halloween">Halloween</option><option value="easter">Easter</option><option value="valentine">Valentine's Day</option><option value="shamrock">St. Patrick's Day</option></select><label for="stage">Approaching the day</label><input id="stage" type="range" min="0" max="4" value="2" step="1"><div class="status"><b id="stageText">Final week</b><div id="change" class="small"></div></div><p class="tip">Try each stage to see how the decorations build. On the actual clock, the date selects the stage automatically.</p></div></div></section>
+<p class="small">Season Clock is an independent hobby project by John Christensen (@Tikishark777). This preview is not a photograph of the physical display, and final hardware artwork may differ.</p></main>
+<script>
+const el=id=>document.getElementById(id),canvas=el('dial'),c=canvas.getContext('2d');
+const labels=['Quiet season','30 days away','Final week','The day before','Celebration day'];
+const descriptions=['A peaceful scene begins.','The first seasonal details appear.','Lights and decorations become richer.','The scene is ready for the celebration.','The most festive details are visible.'];
+function circle(x,y,r,color){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+function line(x1,y1,x2,y2,color,w=2){c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke()}
+function triangle(x1,y1,x2,y2,x3,y3,color){c.fillStyle=color;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.lineTo(x3,y3);c.fill()}
+function heart(x,y,r,color){circle(x-r/2,y-r/4,r*.55,color);circle(x+r/2,y-r/4,r*.55,color);triangle(x-r,y-r/6,x+r,y-r/6,x,y+r,color)}
+function star(x,y,r,color){line(x-r,y,x+r,y,color,2);line(x,y-r,x,y+r,color,2);if(r>3){line(x-r*.6,y-r*.6,x+r*.6,y+r*.6,color,1);line(x+r*.6,y-r*.6,x-r*.6,y+r*.6,color,1)}}
+function paint(){const theme=el('holiday').value,stage=Number(el('stage').value);el('stageText').textContent=labels[stage];el('change').textContent=descriptions[stage];c.clearRect(0,0,240,240);c.save();c.beginPath();c.arc(120,120,119,0,Math.PI*2);c.clip();let grad=c.createRadialGradient(120,95,18,120,120,140);grad.addColorStop(0,'#243b43');grad.addColorStop(1,'#061016');c.fillStyle=grad;c.fillRect(0,0,240,240);
+for(let i=0;i<16;i++){const x=47+(i*47)%147,y=52+(i*29)%94;if(i%4!==stage%4)circle(x,y,1.1,'#b9bbb0')}
+const names={christmas:'CHRISTMAS',halloween:'HALLOWEEN',easter:'EASTER',valentine:"VALENTINE'S",shamrock:"ST PATRICK'S"};c.fillStyle='#e7d0a0';c.textAlign='center';c.font='bold 13px system-ui';c.fillText(names[theme],120,44);
+if(theme==='christmas'){
+line(67,150,172,150,'#b6c7c5',2);c.fillStyle='#5e4233';c.fillRect(116,128,9,28);triangle(120,64,82,137,158,137,'#1e5b47');triangle(120,74,90,125,150,125,'#2a8161');triangle(120,59,100,100,140,100,'#37946f');star(120,59,stage>=2?7:4,'#f4c76e');
+if(stage>=1)for(let i=0;i<5+stage*2;i++){const x=99+(i*23)%42,y=98+(i*17)%37;circle(x,y,stage>2?2.8:2,i%3===0?'#ffd67b':i%3===1?'#f5d7c0':'#fff7df')}
+if(stage>=3){c.fillStyle='#ac4941';c.fillRect(82,141,25,17);c.fillStyle='#f8c06c';c.fillRect(139,143,24,15);line(95,141,95,159,'#eee7d6');line(151,143,151,158,'#eee7d6')}
+for(let i=0;i<3+stage;i++)circle(70+(i*33+stage*8)%96,72+(i*17+stage*3)%69,1.5,'#dfece8');
+}else if(theme==='halloween'){
+circle(163,72,21,'#f0cc93');circle(170,68,20,'#1c323b');circle(120,115,46,'#e47d39');circle(114,112,37,'#f49343');c.fillStyle='#31513b';c.fillRect(117,64,9,16);
+triangle(96,106,106,120,91,118,'#21121a');triangle(138,106,150,118,135,120,'#21121a');triangle(120,119,128,132,113,132,'#21121a');if(stage>=1)line(94,140,146,140,'#24141a',3);
+if(stage>=2)for(let i=0;i<stage;i++){const x=68+i*36,y=72+i*5;line(x-10,y,x,y+3,'#b5c5c4');line(x,y+3,x+10,y,'#b5c5c4')}
+}else if(theme==='easter'){
+line(65,151,175,151,'#80b59a',4);for(let i=0;i<(stage>=2?3:stage+1);i++){let x=89+i*31;circle(x,114+(i%2)*6,21,['#ddc3d4','#c5c4e2','#e5ccab'][i]);line(x-16,113,x+16,113,'#cf928f',5);line(x-15,124,x+15,124,'#ddc16a',3)}
+if(stage>=2)for(let i=0;i<3+stage;i++){const x=69+i*19,y=80+i%2*16;circle(x,y,3,i%2?'#e4b3c1':'#f7dea8')}
+}else if(theme==='valentine'){
+heart(120,106,36,'#dc6e83');if(stage>=1){heart(79,78,14,'#e5a0b0');heart(162,75,13,'#f8a9b4')}if(stage>=2){heart(88,134,9,'#e3bd9a');heart(159,133,10,'#e3bd9a')}for(let i=0;i<stage*2+2;i++)star(70+(i*23)%100,67+(i*19)%79,3,'#edca8a');
+}else{
+for(const [x,y] of [[107,88],[133,88],[107,114],[133,114]])circle(x,y,20,'#4da477');line(120,111,128,151,'#e2b767',4);for(let i=0;i<stage*2;i++)star(72+(i*29)%100,68+(i*17)%85,3,'#e8c77c');}
+c.fillStyle='#f4e5cb';c.font='bold 17px system-ui';c.fillText(stage===4?'CELEBRATE TODAY':stage===3?'TOMORROW':stage===2?'7 DAYS LEFT':stage===1?'30 DAYS LEFT':'A QUIET MOMENT',120,181);c.strokeStyle='#b39a73';c.lineWidth=1.5;c.beginPath();c.arc(120,120,111,0,Math.PI*2);c.stroke();c.restore();}
+el('holiday').addEventListener('change',paint);el('stage').addEventListener('input',paint);paint();
+</script></body></html>
