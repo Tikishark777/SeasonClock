@@ -1,6 +1,6 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v0.4.0 International Living Scenes Test - independent holiday clock by John Christensen (@Tikishark777).
+ * v0.6.0 test build - independent holiday clock by John Christensen (@Tikishark777).
  * Compatible with original SkyOrb dual GC9A01 hardware pinout (GulfCoastMaker).
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
@@ -18,31 +18,49 @@
 #include <ArduinoJson.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include <Fonts/FreeSansBold9pt7b.h>
+#include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSansBold18pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
 #include "web_ui.h"
 #include "band_canvas.h"
 
 static constexpr int CLK_CS=16, CLK_DC=17, CLK_RST=21;
 static constexpr int HOL_CS=5, HOL_DC=2, HOL_RST=4;
 static constexpr uint16_t BLACK=0x0000, WHITE=0xffff, DIM=0x7390, GOLD=0xfe29;
-static constexpr uint32_t TZ_PERIOD=6UL*3600000UL, AP_GRACE=15UL*60000UL;
+static constexpr uint32_t WEATHER_PERIOD=15UL*60000UL, WEATHER_STALE=2UL*3600000UL, AP_GRACE=15UL*60000UL;
 static constexpr int REG_US=0,REG_UK=1,REG_IE=2,REG_CA=3,REG_AU=4,REG_FR=5;
-static constexpr uint8_t ALL_REGIONS=63;
+// UK, AU and FR stay in the code (saved settings and IDs depend on the order),
+// but are no longer offered on the settings page.
+static constexpr int REG_DE=6,REG_SE=7,REG_NO=8,REG_DK=9,REGION_MAX=9;
+static constexpr uint16_t ALL_REGIONS=1023;
+static constexpr uint16_t IN_DE=1<<REG_DE,IN_SE=1<<REG_SE,IN_NO=1<<REG_NO,IN_DK=1<<REG_DK;
+static constexpr uint16_t IN_NORDIC=IN_SE|IN_NO|IN_DK;
 
 struct CustomDay {String title="";uint8_t month=0,day=0;};
 struct Settings {
   String ssid="",password="",site="",timezone="UTC",tzAbbr="UTC";
   float lat=0,lon=0;
+  int tempUnit=0; // 0 = by country, 1 = F, 2 = C
   int utcOffset=0,region=0,holiday=0,view=0,rotateSeconds=20,dateFormat=0,tzMode=0;
   bool autoHoliday=true,clock24=false,showSeconds=false,locationSet=false;
   bool showWorldwide=false,seasonalScenes=true,motionEnabled=true,includeObservances=true;
   int testStage=-1; // -1 = real calendar; 0..4 = visual preview (temporary setting).
   CustomDay custom[3];
 };
+// Latest reading, in Celsius. at = millis() when it arrived.
+struct Weather {
+  bool valid=false,day=true;
+  float temp=0,feels=0,high=0,low=0;
+  int code=0,rain=0;
+  char sunrise[6]="",sunset[6]="";
+  uint32_t at=0;
+};
 struct CalendarDate {
   int year,month,day;
   CalendarDate(int y=0,int m=0,int d=0):year(y),month(m),day(d){}
 };
-struct HolidayDef {const char *name;uint8_t theme,regions;const char *fact;};
+struct HolidayDef {const char *name;uint8_t theme;uint16_t regions;const char *fact;};
 // The list is deliberately calendar-based. Bank-holiday substitute dates vary by jurisdiction.
 enum HolidayId {
   H_CHRISTMAS,H_BOXING,H_STSTEPHEN,H_NEWYEAR,H_VALENTINE,H_EASTER,
@@ -55,18 +73,20 @@ enum HolidayId {
   H_STANDREW,H_REMEMBRANCESUNDAY,H_SPRINGBANKUK,H_ANZAC,
   H_BASTILLE,H_ARMISTICEFR,H_LABORFR,H_VETERANSUS,H_PENTECOST,H_IMBOLC,
   H_SPRINGEQ,H_SUMMERSOL,H_AUTUMNEQ,H_WINTERSOL,
+  H_ASCENSION,H_UNITYDE,H_STNICHOLAS,H_WALPURGIS,H_NATIONALSE,H_CONSTNO,
+  H_CONSTDK,H_MIDSUMMER,H_LUCIA,H_VICTORIACA,
   H_COUNT
 };
 static const HolidayDef HOLIDAYS[H_COUNT]={
   {"Christmas Day",0,ALL_REGIONS,"A decorated evergreen is a Christmas tradition in many places."},
   {"Boxing Day",0,(1<<REG_UK)|(1<<REG_CA)|(1<<REG_AU),"Boxing Day is observed on December 26 in several Commonwealth countries."},
-  {"St. Stephen's Day",7,(1<<REG_IE),"St. Stephen's Day is observed on December 26 in Ireland and parts of Europe."},
+  {"St. Stephen's Day",7,(1<<REG_IE)|IN_DE|IN_NORDIC,"St. Stephen's Day is observed on December 26 in Ireland and parts of Europe."},
   {"New Year's Day",4,ALL_REGIONS,"The first day of the Gregorian calendar year is January 1."},
   {"Valentine's Day",3,ALL_REGIONS,"Valentine's Day is celebrated on February 14 in many countries."},
   {"Easter Sunday",2,ALL_REGIONS,"Western Easter changes dates each year."},
   {"Good Friday",7,ALL_REGIONS,"Good Friday is two days before Western Easter Sunday."},
   {"Easter Monday",2,ALL_REGIONS,"Easter Monday follows Easter Sunday."},
-  {"Whit Monday",7,(1<<REG_IE)|(1<<REG_UK)|(1<<REG_FR),"Whit Monday follows Pentecost; it is not Ireland's modern June bank holiday."},
+  {"Whit Monday",7,(1<<REG_IE)|(1<<REG_UK)|(1<<REG_FR)|IN_DE|IN_NO|IN_DK,"Whit Monday follows Pentecost; it is not Ireland's modern June bank holiday."},
   {"Halloween",1,ALL_REGIONS,"Jack-o'-lantern carving evolved from older lantern traditions."},
   {"Thanksgiving",6,(1<<REG_US)|(1<<REG_CA),"U.S. and Canadian Thanksgiving occur in different months."},
   {"Independence Day — USA",4,(1<<REG_US),"The United States celebrates Independence Day on July 4."},
@@ -86,7 +106,7 @@ static const HolidayDef HOLIDAYS[H_COUNT]={
   {"October Bank Holiday — Ireland",6,(1<<REG_IE),"Ireland's October bank holiday is the last Monday of October."},
   {"Christmas Eve",0,ALL_REGIONS,"Christmas Eve is December 24."},
   {"Memorial Day — USA",7,(1<<REG_US),"In the U.S., Memorial Day is the last Monday of May."},
-  {"Labor Day — USA",4,(1<<REG_US),"In the U.S., Labor Day is the first Monday of September."},
+  {"Labor Day",4,(1<<REG_US)|(1<<REG_CA),"In the U.S. and Canada it is the first Monday of September."},
   {"St. George's Day — England",4,(1<<REG_UK),"St. George's Day is April 23 in England."},
   {"St. David's Day — Wales",5,(1<<REG_UK),"Wales marks St. David's Day on March 1."},
   {"St. Andrew's Day — Scotland",5,(1<<REG_UK),"Scotland marks St. Andrew's Day on November 30."},
@@ -95,14 +115,24 @@ static const HolidayDef HOLIDAYS[H_COUNT]={
   {"ANZAC Day — Australia",7,(1<<REG_AU),"ANZAC Day is observed on April 25."},
   {"Bastille Day — France",4,(1<<REG_FR),"France celebrates its national day on July 14."},
   {"Armistice Day — France",7,(1<<REG_FR),"France marks the 1918 armistice on November 11."},
-  {"Labour Day — France",5,(1<<REG_FR),"The lily of the valley is closely associated with May 1 in France."},
+  {"May Day",5,(1<<REG_FR)|IN_DE|IN_SE|IN_NO,"May 1 is a holiday for workers in much of Europe."},
   {"Veterans Day — USA",7,(1<<REG_US),"Veterans Day in the United States is observed on November 11."},
-  {"Pentecost Sunday",7,(1<<REG_IE)|(1<<REG_UK)|(1<<REG_FR),"Pentecost Sunday falls 49 days after Easter Sunday."},
+  {"Pentecost Sunday",7,(1<<REG_IE)|(1<<REG_UK)|(1<<REG_FR)|IN_DE|IN_NORDIC,"Pentecost Sunday falls 49 days after Easter Sunday."},
   {"Imbolc — Seasonal Observance",5,(1<<REG_IE),"Imbolc is a traditional early-February seasonal observance."},
   {"Spring Equinox",9,ALL_REGIONS,"The spring equinox marks a seasonal turning point; the hemisphere changes its date."},
   {"Summer Solstice",10,ALL_REGIONS,"The summer solstice brings the longest daylight period of the year."},
   {"Autumn Equinox",11,ALL_REGIONS,"The autumn equinox signals the arrival of astronomical autumn."},
-  {"Winter Solstice",12,ALL_REGIONS,"The winter solstice brings the shortest daylight period of the year."}
+  {"Winter Solstice",12,ALL_REGIONS,"The winter solstice brings the shortest daylight period of the year."},
+  {"Ascension Day",7,IN_DE|IN_NORDIC,"Ascension Day is 39 days after Easter Sunday."},
+  {"German Unity Day",4,IN_DE,"October 3 marks German reunification in 1990."},
+  {"St. Nicholas Day",0,IN_DE,"On December 6 children in Germany find treats in their boots."},
+  {"Walpurgis Night",1,IN_SE,"Sweden welcomes spring with bonfires on April 30."},
+  {"National Day of Sweden",4,IN_SE,"Sweden's National Day is June 6."},
+  {"Constitution Day - Norway",4,IN_NO,"Norway celebrates its constitution on May 17."},
+  {"Constitution Day - Denmark",4,IN_DK,"Denmark marks Constitution Day on June 5."},
+  {"Midsummer",10,IN_NORDIC,"Sweden celebrates on a Friday; Norway and Denmark on June 23."},
+  {"St. Lucia",7,IN_SE|IN_NO,"Lucia processions with candles are held on December 13."},
+  {"Victoria Day",4,(1<<REG_CA),"Victoria Day is the last Monday before May 25."}
 };
 
 static constexpr int CUSTOM_START=H_COUNT, TOTAL_HOLIDAYS=H_COUNT+3;
@@ -126,8 +156,15 @@ SemaphoreHandle_t guard;
 Settings cfg;
 volatile bool needTimezone=true,refreshClock=true,refreshHoliday=true;
 bool apActive=false,everConnected=false;
-uint32_t apStart=0,lastTZ=0;
+uint32_t apStart=0;
+Weather weather; // guarded by the same mutex as cfg
 Settings snapshot(){xSemaphoreTake(guard,portMAX_DELAY);Settings c=cfg;xSemaphoreGive(guard);return c;}
+// Old readings are dropped rather than shown as if they were current.
+Weather currentWeather(){
+  xSemaphoreTake(guard,portMAX_DELAY);Weather w=weather;xSemaphoreGive(guard);
+  if(millis()-w.at>WEATHER_STALE)w.valid=false;
+  return w;
+}
 int clampI(int v,int a,int b){return v<a?a:(v>b?b:v);}
 
 // Proleptic Gregorian calendar, local calendar days since 1970-01-01.
@@ -184,14 +221,30 @@ CalendarDate holidayDate(int id,int year,const Settings &c){
     case H_HALLOWEEN:return {year,10,31};
     case H_THANKSGIVING:return c.region==REG_CA?nthWeekday(year,10,1,2):nthWeekday(year,11,4,4);
     case H_INDEPENDENCE:return {year,7,4};case H_STPATRICK:return {year,3,17};
+    case H_ASCENSION:return addDays(easter,39);
+    case H_UNITYDE:return {year,10,3};case H_STNICHOLAS:return {year,12,6};
+    case H_WALPURGIS:return {year,4,30};case H_NATIONALSE:return {year,6,6};
+    case H_CONSTNO:return {year,5,17};case H_CONSTDK:return {year,6,5};
+    case H_LUCIA:return {year,12,13};
+    case H_MIDSUMMER:{
+      if(c.region!=REG_SE)return {year,6,23};
+      return addDays({year,6,19},(5-weekDay({year,6,19})+7)%7); // Friday, June 19-25
+    }
+    case H_VICTORIACA:return addDays({year,5,24},-((weekDay({year,5,24})+6)%7));
     case H_MOTHERS:{
+      if(c.region==REG_NO)return nthWeekday(year,2,0,2);
+      if(c.region==REG_SE)return lastWeekday(year,5,0);
       if(c.region==REG_UK||c.region==REG_IE)return addDays(easter,-21);
       if(c.region==REG_FR){CalendarDate may=lastWeekday(year,5,0);
         if(daysFromCivil(may.year,may.month,may.day)==daysFromCivil(addDays(easter,49).year,addDays(easter,49).month,addDays(easter,49).day))return nthWeekday(year,6,0,1);
         return may;}
       return nthWeekday(year,5,0,2);
     }
-    case H_FATHERS:return c.region==REG_AU?nthWeekday(year,9,0,1):nthWeekday(year,6,0,3);
+    case H_FATHERS:
+      if(c.region==REG_DE)return addDays(easter,39);
+      if(c.region==REG_SE||c.region==REG_NO)return nthWeekday(year,11,0,2);
+      if(c.region==REG_DK)return {year,6,5};
+      return c.region==REG_AU?nthWeekday(year,9,0,1):nthWeekday(year,6,0,3);
     case H_REMEMBRANCE:case H_ARMISTICEFR:case H_VETERANSUS:case H_MEMORIALUS /* handled below */:break;
     default:break;
   }
@@ -222,6 +275,8 @@ CalendarDate holidayDate(int id,int year,const Settings &c){
 
 String holidayName(int id,const Settings &c){
   if(id>=CUSTOM_START&&id<TOTAL_HOLIDAYS)return c.custom[id-CUSTOM_START].title;
+  if(id==H_STSTEPHEN&&c.region>=REG_DE)return "Second Christmas Day";
+  if(id==H_LABORUS&&c.region==REG_CA)return "Labour Day";
   if(id==H_THANKSGIVING)return c.region==REG_CA?"Thanksgiving — Canada":"Thanksgiving — USA";
   return (id>=0&&id<H_COUNT)?String(HOLIDAYS[id].name):String("Holiday");
 }
@@ -260,7 +315,8 @@ bool validCustom(const CustomDay &v){
 bool culturalEvent(int id){
   switch(id){
     case H_GOODFRIDAY:case H_WHITMONDAY:case H_PENTECOST:case H_IMBOLC:
-    case H_STGEORGE:case H_STDAVID:case H_STANDREW:return true;
+    case H_STGEORGE:case H_STDAVID:case H_STANDREW:
+    case H_ASCENSION:case H_STNICHOLAS:case H_LUCIA:return true;
     default:return false;
   }
 }
@@ -351,10 +407,10 @@ void savePrefs(){
   prefs.putString("ssid",c.ssid);prefs.putString("pass",c.password);
   prefs.putBool("loc",c.locationSet);prefs.putFloat("lat",c.lat);prefs.putFloat("lon",c.lon);
   prefs.putString("site",c.site);prefs.putString("tz",c.timezone);prefs.putString("abbr",c.tzAbbr);
-  prefs.putInt("offset",c.utcOffset);prefs.putInt("region",c.region);prefs.putInt("holiday",c.holiday);
+  prefs.putInt("offset",c.utcOffset);prefs.putInt("region",c.region);prefs.putInt("holiday",c.holiday);prefs.putInt("hcount",H_COUNT);
   prefs.putBool("automatic",c.autoHoliday);prefs.putInt("view",c.view);prefs.putInt("period",c.rotateSeconds);
   prefs.putBool("24h",c.clock24);prefs.putBool("seconds",c.showSeconds);prefs.putInt("date",c.dateFormat);
-  prefs.putInt("tzmode",c.tzMode);
+  prefs.putInt("tzmode",c.tzMode);prefs.putInt("tempunit",c.tempUnit);
   prefs.putBool("world",c.showWorldwide);prefs.putBool("season",c.seasonalScenes);
   prefs.putBool("motion",c.motionEnabled);prefs.putBool("cultural",c.includeObservances);
   for(int i=0;i<3;i++){
@@ -369,9 +425,14 @@ void loadPrefs(){
   cfg.locationSet=prefs.getBool("loc",false);cfg.lat=prefs.getFloat("lat",0);
   cfg.lon=prefs.getFloat("lon",0);cfg.site=prefs.getString("site","");
   cfg.timezone=prefs.getString("tz","UTC");cfg.tzAbbr=prefs.getString("abbr","UTC");
-  cfg.utcOffset=prefs.getInt("offset",0);cfg.region=clampI(prefs.getInt("region",REG_US),0,5);
-  cfg.holiday=clampI(prefs.getInt("holiday",H_CHRISTMAS),0,TOTAL_HOLIDAYS-1);
-  cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,4);
+  cfg.utcOffset=prefs.getInt("offset",0);cfg.region=clampI(prefs.getInt("region",REG_US),0,REGION_MAX);
+  // Custom-date IDs sit after the built-in list, so shift a saved one when the list grows.
+  int saved=prefs.getInt("holiday",H_CHRISTMAS);
+  const int oldCount=prefs.getInt("hcount",45);
+  if(saved>=oldCount)saved+=H_COUNT-oldCount;
+  cfg.holiday=clampI(saved,0,TOTAL_HOLIDAYS-1);
+  cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,5);
+  cfg.tempUnit=clampI(prefs.getInt("tempunit",0),0,2);
   cfg.rotateSeconds=clampI(prefs.getInt("period",20),10,60);
   cfg.clock24=prefs.getBool("24h",false);cfg.showSeconds=prefs.getBool("seconds",false);
   cfg.dateFormat=clampI(prefs.getInt("date",0),0,2);
@@ -395,41 +456,67 @@ void startAP(){
 }
 void connectHome(){Settings c=snapshot();if(!c.ssid.length())return;
   WiFi.mode(WIFI_AP_STA);WiFi.begin(c.ssid.c_str(),c.password.c_str());}
-bool fetchTimezone(){
+bool fetchWeather(){
   Settings c=snapshot();if(WiFi.status()!=WL_CONNECTED||!c.locationSet)return false;
   String url="https://api.open-meteo.com/v1/forecast?latitude="+String(c.lat,5)+
-    "&longitude="+String(c.lon,5)+"&current=temperature_2m&timezone=auto&forecast_days=1";
+    "&longitude="+String(c.lon,5)+"&current=temperature_2m,apparent_temperature,weather_code,is_day"
+    "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+    "&timezone=auto&forecast_days=1";
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","SeasonClock/0.4.0 (https://github.com/Tikishark777/SeasonClock)");
+  http.addHeader("User-Agent","SeasonClock/0.6.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
-  int code=http.GET();bool ok=false;
+  int code=http.GET();bool ok=false,zoneChanged=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
     // A compact reply; parsing the complete body avoids incomplete stream reads.
     String body=http.getString();
     DeserializationError err=deserializeJson(d,body);
-    if(!err){String zone=d["timezone"]|"";String abbr=d["timezone_abbreviation"]|"UTC";
+    if(!err){
+      String zone=d["timezone"]|"";String abbr=d["timezone_abbreviation"]|"UTC";
+      Weather w;
+      if(d["current"]["temperature_2m"].is<float>()){
+        w.valid=true;w.temp=d["current"]["temperature_2m"];
+        w.feels=d["current"]["apparent_temperature"]|w.temp;
+        w.code=d["current"]["weather_code"]|0;w.day=(d["current"]["is_day"]|1)==1;
+        w.high=d["daily"]["temperature_2m_max"][0]|w.temp;
+        w.low=d["daily"]["temperature_2m_min"][0]|w.temp;
+        w.rain=d["daily"]["precipitation_probability_max"][0]|0;
+        // Times arrive as 2026-12-24T07:55
+        const String up=d["daily"]["sunrise"][0]|"",down=d["daily"]["sunset"][0]|"";
+        if(up.length()>=16)strlcpy(w.sunrise,up.substring(11,16).c_str(),sizeof(w.sunrise));
+        if(down.length()>=16)strlcpy(w.sunset,down.substring(11,16).c_str(),sizeof(w.sunset));
+        w.at=millis();
+      }
       if(zone.length()){
-        xSemaphoreTake(guard,portMAX_DELAY);cfg.timezone=zone;cfg.tzAbbr=abbr;
-        cfg.utcOffset=d["utc_offset_seconds"]|0;xSemaphoreGive(guard);ok=true;
-        refreshClock=true;refreshHoliday=true;
+        const int offset=d["utc_offset_seconds"]|0;
+        xSemaphoreTake(guard,portMAX_DELAY);
+        // Ignore a reply for a location that was changed while we were waiting.
+        if(cfg.lat==c.lat&&cfg.lon==c.lon){
+          zoneChanged=cfg.timezone!=zone||cfg.utcOffset!=offset;
+          cfg.timezone=zone;cfg.tzAbbr=abbr;cfg.utcOffset=offset;
+          if(w.valid)weather=w;
+          ok=true;
+        }
+        xSemaphoreGive(guard);
+        if(ok){refreshClock=true;refreshHoliday=true;}
       }
     }
   }
-  http.end();if(ok)savePrefs();
-  Serial.printf("[Timezone] %s (%d)\n",ok?"updated":"unavailable",code);return ok;
+  http.end();if(zoneChanged)savePrefs(); // don't wear the flash every 15 minutes
+  Serial.printf("[Weather] %s (%d)\n",ok?"updated":"unavailable",code);return ok;
 }
-void timezoneWorker(void*){
-  uint32_t lastAttempt=0;
+void weatherWorker(void*){
+  uint32_t lastAttempt=0,lastSuccess=0;
   for(;;){
     uint32_t now=millis();
-    if(time(nullptr)>1700000000 && WiFi.status()==WL_CONNECTED && snapshot().locationSet && snapshot().tzMode==0 &&
-       (needTimezone||!lastTZ||now-lastTZ>=TZ_PERIOD) &&
-       (!lastAttempt||now-lastAttempt>=60000UL)){
-      lastAttempt=now;
-      // Keep retrying every 60 seconds after failures, not every six hours.
-      if(fetchTimezone()){needTimezone=false;lastTZ=millis();}
+    if(time(nullptr)>1700000000 && WiFi.status()==WL_CONNECTED && snapshot().locationSet &&
+       (needTimezone||!lastSuccess||now-lastSuccess>=WEATHER_PERIOD) &&
+       (needTimezone||!lastAttempt||now-lastAttempt>=60000UL)){
+      lastAttempt=now;needTimezone=false;
+      if(fetchWeather())lastSuccess=millis();
+      else if(!lastSuccess)lastAttempt=millis(); // retry in a minute
+      else lastSuccess=millis()-WEATHER_PERIOD;  // stale: retry in a minute
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
@@ -448,43 +535,47 @@ String shorten(String text,int maxChars){
   if(maxChars<=3)return text.substring(0,maxChars);
   text.remove(maxChars-3);return text+"...";
 }
-// The physical display is circular. At the top and bottom a 190px-wide
-// line can be INSIDE the square framebuffer but OUTSIDE the visible dial.
-// Measure both top and bottom of each line and keep padding inside the ring.
-int safeTextWidth(int y,int sz){
-  const int radius=102;
-  const int top=y-3,bottom=y+8*sz+3;
-  const int distance=max(abs(top-120),abs(bottom-120));
+// Four text sizes (1 small ... 4 large). y is the top of the capital letters.
+static const GFXfont *const FONTS[4]={&FreeSansBold9pt7b,&FreeSansBold12pt7b,&FreeSansBold18pt7b,&FreeSansBold24pt7b};
+static const uint8_t CAPS[4]={13,17,25,33};
+// The dial is round: usable width depends on how far the line is from the middle.
+int safeTextWidth(int y,int height){
+  const int radius=108;
+  const int distance=max(abs(y-120),abs(y+height-120));
   if(distance>=radius)return 0;
-  return max(0,(int)(2.0f*sqrtf((float)(radius*radius-distance*distance)))-10);
+  return max(0,(int)(2.0f*sqrtf((float)(radius*radius-distance*distance)))-8);
 }
-int textCapacity(int y,int sz,int width=190){
-  return max(0,min(width,safeTextWidth(y,sz))/(6*sz));
+int textWidth(Adafruit_GFX &t,const String &text,int sz){
+  int16_t x,y;uint16_t w,h;
+  t.setFont(FONTS[sz-1]);t.setTextSize(1);t.setTextWrap(false);
+  t.getTextBounds(text.c_str(),0,0,&x,&y,&w,&h);
+  return (int)w+x;
 }
-void center(Adafruit_GFX &t,String text,int y,int sz,uint16_t color,int maxWidth=190){
-  int cap=textCapacity(y,sz,maxWidth);
-  if(cap<=0)return;
-  text=shorten(text,cap);
-  t.setTextSize(sz);t.setTextColor(color);t.setCursor((240-(int)text.length()*6*sz)/2,y);t.print(text);
-}
-// Large-font, word-wrapped messages that never extend beyond the dial.
-int wrapped(Adafruit_GFX &t,String message,int y,int sz,int lineHeight,int lines,uint16_t color){
-  message.trim();int drawn=0;
-  for(int i=0;i<lines && message.length();i++){
-    int currentY=y+i*lineHeight;
-    int cap=textCapacity(currentY,sz,196);
-    if(cap<2)break;
-    int n=min((int)message.length(),cap);
-    if(n<(int)message.length()){
-      int space=message.lastIndexOf(' ',n);
-      if(space>0)n=space;
-    }
-    if(n<=0)break;
-    String part=message.substring(0,n);part.trim();
-    center(t,part,currentY,sz,color,196);
-    message.remove(0,n);message.trim();drawn++;
+// Uses the requested size, steps down if it does not fit, and only then shortens.
+void center(Adafruit_GFX &t,String text,int y,int sz,uint16_t color,int maxWidth=200){
+  sz=clampI(sz,1,4);
+  while(sz>1&&textWidth(t,text,sz)>min(maxWidth,safeTextWidth(y,CAPS[sz-1])))sz--;
+  const int room=min(maxWidth,safeTextWidth(y,CAPS[sz-1]));
+  if(textWidth(t,text,sz)>room){
+    while(text.length()>1&&textWidth(t,text+"...",sz)>room)text.remove(text.length()-1);
+    text+="...";
   }
-  return drawn;
+  const int w=textWidth(t,text,sz);
+  t.setTextColor(color);t.setCursor((240-w)/2,y+CAPS[sz-1]);t.print(text);
+  t.setFont(nullptr);
+}
+// Up to two centered lines, splitting at the space that balances them best.
+void wrapped(Adafruit_GFX &t,const String &message,int y,int sz,int lineHeight,uint16_t color){
+  if(textWidth(t,message,sz)<=safeTextWidth(y,CAPS[sz-1])){center(t,message,y+lineHeight/2,sz,color);return;}
+  int best=-1,bestWidth=9999;
+  for(int i=1;i<(int)message.length()-1;i++){
+    if(message[i]!=' ')continue;
+    const int w=max(textWidth(t,message.substring(0,i),sz),textWidth(t,message.substring(i+1,message.length()),sz));
+    if(w<bestWidth){best=i;bestWidth=w;}
+  }
+  if(best<0){center(t,message,y+lineHeight/2,sz,color);return;}
+  center(t,message.substring(0,best),y,sz,color);
+  center(t,message.substring(best+1,message.length()),y+lineHeight,sz,color);
 }
 // Scale the existing original vector artwork up into the wide center of the
 // round dial, leaving the lower arc free for larger countdown/greeting text.
@@ -766,10 +857,102 @@ void scMaple(ArtCanvas &t,int x,int y,int r,uint16_t c){
   t.fillTriangle(x-r,y-2,x-r/2,y+r,x+1,y+r/2,c);
   t.fillTriangle(x+r,y-2,x+r/2,y+r,x-1,y+r/2,c);
 }
+// Nordic-cross flag on a pole.
+void scNordicFlag(ArtCanvas &t,uint16_t field,uint16_t cross,uint16_t inner){
+  t.fillRect(70,76,4,82,0xC618);
+  t.fillRect(74,78,96,60,field);
+  t.fillRect(100,78,18,60,cross);t.fillRect(74,99,96,18,cross);
+  if(inner!=cross){t.fillRect(105,78,8,60,inner);t.fillRect(74,104,96,8,inner);}
+}
 void sceneArtwork(Adafruit_GFX &screen,int id,const Settings &cfg,uint32_t beat,uint8_t stage){
   ArtCanvas t(screen);const uint16_t cream=0xFF9B;
   const bool au=cfg.region==REG_AU;
   switch(id){
+    case H_THANKSGIVING:{ // Turkey with a fanned tail.
+      const uint16_t tail[5]={0xC1A3,0xE3C0,0xFD20,0xE3C0,0xC1A3};
+      for(int i=0;i<5;i++){
+        const float a=PI+PI*(i+0.5f)/5.0f;
+        t.fillCircle(120+(int)(36*cosf(a)),118+(int)(36*sinf(a)),17,tail[i]);
+      }
+      t.fillCircle(120,128,27,0x8A64);
+      t.fillCircle(120,100,14,0xA2C5);
+      t.fillCircle(115,97,2,WHITE);t.fillCircle(125,97,2,WHITE);
+      t.fillTriangle(115,103,125,103,120,112,GOLD);
+      t.fillCircle(125,112,4,0xD186);
+      t.drawFastHLine(70,158,100,0x8A24);
+      if(stage>=2){t.fillCircle(77,147,9,0xFC60);t.fillCircle(163,147,9,0xFC60);}
+      for(int i=0;i<3+stage*2;i++){ // Drifting leaves.
+        const int x=62+(i*37+beat*3)%116,y=64+(i*23+beat*4)%90;
+        t.fillTriangle(x,y,x+5,y+5,x,y+9,i%2?0xEB40:GOLD);
+      }
+      return;
+    }
+    case H_STPATRICK:{ // Three-leaf shamrock.
+      const uint16_t leaf=0x2D48;
+      heart(t,120,85,21,leaf);
+      t.fillCircle(92,108,12,leaf);t.fillCircle(96,128,12,leaf);t.fillTriangle(84,100,121,121,87,135,leaf);
+      t.fillCircle(148,108,12,leaf);t.fillCircle(144,128,12,leaf);t.fillTriangle(156,100,119,121,153,135,leaf);
+      for(int i=0;i<4;i++)t.drawLine(119+i,118,128+i,159,leaf);
+      for(int i=0;i<stage;i++){
+        const int x=70+(i*29+beat*3)%100;
+        fillStar(t,x,68+(i*37)%40,3,GOLD);
+      }
+      return;
+    }
+    case H_UNITYDE:{
+      t.fillRect(72,80,96,20,0x2104);t.fillRect(72,100,96,20,0xD800);t.fillRect(72,120,96,20,0xFE60);
+      if(stage>=2)scFireworks(t,beat,stage-1,16,WHITE,GOLD);
+      scPetals(t,beat,4+stage,GOLD);
+      return;
+    }
+    case H_NATIONALSE:scNordicFlag(t,0x0355,0xFE60,0xFE60);scPetals(t,beat,4+stage,0xFE60);return;
+    case H_CONSTNO:scNordicFlag(t,0xB884,WHITE,0x0150);scPetals(t,beat,4+stage,WHITE);return;
+    case H_CONSTDK:scNordicFlag(t,0xC886,WHITE,WHITE);scPetals(t,beat,4+stage,WHITE);return;
+    case H_WALPURGIS:case H_MIDSUMMER:{ // Bonfire under a light summer sky.
+      t.fillCircle(160,78,13,0xFEA0);
+      for(int i=0;i<5;i++)t.drawLine(91+i*9,155,145-i*6,143,0x8A05);
+      for(int i=0;i<4+(int)stage*2;i++){
+        const int x=100+(i*23+beat*2)%42,y=132-(int)((i*13+beat*4)%40);
+        t.fillTriangle(x,y-8,x-7,y+14,x+7,y+14,i%2?0xFCC0:0xFB20);
+      }
+      for(int i=0;i<2+stage;i++)scFlower(t,i%2?72+i*5:168-i*5,140,4,i%3?WHITE:0x6D5F,GOLD);
+      return;
+    }
+    case H_LUCIA:{ // Crown of candles.
+      t.drawFastHLine(86,132,69,0x2D48);t.drawFastHLine(88,135,65,0x2D48);
+      for(int i=0;i<5;i++){
+        const int x=92+i*14,y=108-(i==2?8:(i==1||i==3)?4:0);
+        t.fillRect(x-3,y,7,24,WHITE);
+        t.fillCircle(x+(int)((beat+i)%3)-1,y-7,4,GOLD);
+        t.fillCircle(88+i*16,134,4,0x2D48);
+      }
+      if(stage>=3)scPetals(t,beat,6,GOLD);
+      return;
+    }
+    case H_STNICHOLAS:{ // A filled boot.
+      t.fillRect(104,92,30,52,0xC0C3);t.fillRect(104,126,54,22,0xC0C3);
+      t.fillRect(101,86,36,10,WHITE);
+      t.fillCircle(112,81,7,0xFC40);t.fillCircle(126,79,8,0xD800);
+      for(int i=0;i<2+stage;i++)fillStar(t,68+(i*31)%110,68+(i*19+beat*2)%44,3,GOLD);
+      if(stage>=2)scGift(t,82,128,24,0x2D48);
+      return;
+    }
+    case H_ASCENSION:{
+      t.drawFastHLine(63,154,114,0x444B);
+      t.fillCircle(100,92,13,0xBDF7);t.fillCircle(118,86,17,0xBDF7);t.fillCircle(137,92,13,0xBDF7);
+      for(int i=0;i<3+(int)stage*2;i++)scFlower(t,74+(i*23)%94,130+(i%3)*5,4,WHITE,GOLD);
+      scPetals(t,beat,4+stage,WHITE);
+      return;
+    }
+    case H_VICTORIACA:{
+      t.fillRect(90,138,60,12,GOLD); // Crown
+      t.fillTriangle(90,138,90,108,108,138,GOLD);t.fillTriangle(102,138,120,100,138,138,GOLD);
+      t.fillTriangle(132,138,150,108,150,138,GOLD);
+      t.fillCircle(90,106,4,WHITE);t.fillCircle(120,98,4,WHITE);t.fillCircle(150,106,4,WHITE);
+      t.fillCircle(120,144,4,0xE987);t.fillCircle(102,144,3,0x4416);t.fillCircle(138,144,3,0x4416);
+      scFireworks(t,beat,max(1,(int)stage),14+stage*3,WHITE,0xE987);
+      return;
+    }
     case H_CHRISTMAS:case H_CHRISTMASEVE:{
       if(au){ // Australian summer Christmas: sun, waves and a decorated tree, no falling snow.
         t.fillCircle(159,78,15,0xFEA0);
@@ -1053,42 +1236,182 @@ void sceneArtwork(Adafruit_GFX &screen,int id,const Settings &cfg,uint32_t beat,
 }
 
 void ring(Adafruit_GFX &t,uint16_t outer,uint16_t inner){
-  t.drawCircle(120,120,114,outer);t.drawCircle(120,120,109,inner);
+  t.drawCircle(120,120,117,outer);t.drawCircle(120,120,116,inner);
+}
+// Outer ring that fills clockwise during the last 30 days before an occasion.
+void countdownRing(Adafruit_GFX &t,int days,uint16_t color){
+  const int lit=days>=30?0:(30-max(days,0))*180/30;
+  for(int i=0;i<180;i++){
+    const float a=i*PI/90.0f-PI/2;
+    const int x=120+(int)lroundf(115*cosf(a)),y=120+(int)lroundf(115*sinf(a));
+    if(i<lit)t.fillCircle(x,y,2,color);else t.drawPixel(x,y,0x4208);
+  }
 }
 String formatDay(CalendarDate d){
   char out[24];snprintf(out,sizeof(out),"%02d/%02d/%04d",d.month,d.day,d.year);return String(out);
 }
+// Large rounded digits built from seven bars.
+void bigDigit(Adafruit_GFX &t,int x,int y,int d,uint16_t color){
+  static const uint8_t SEG[10]={0x3F,0x06,0x5B,0x4F,0x66,0x6D,0x7D,0x07,0x7F,0x6F};
+  const int w=34,h=60,k=8,half=h/2;
+  const uint8_t m=SEG[d];
+  auto bar=[&](int bx,int by,int bw,int bh){t.fillRoundRect(bx,by,bw,bh,3,color);};
+  if(m&0x01)bar(x+3,y,w-6,k);
+  if(m&0x02)bar(x+w-k,y+3,k,half-3);
+  if(m&0x04)bar(x+w-k,y+half,k,half-3);
+  if(m&0x08)bar(x+3,y+h-k,w-6,k);
+  if(m&0x10)bar(x,y+half,k,half-3);
+  if(m&0x20)bar(x,y+3,k,half-3);
+  if(m&0x40)bar(x+3,y+half-k/2,w-6,k);
+}
+bool useFahrenheit(const Settings &c){return c.tempUnit==1||(c.tempUnit==0&&c.region==REG_US);}
+int shownTemp(float celsius,const Settings &c){return (int)lroundf(useFahrenheit(c)?celsius*1.8f+32:celsius);}
+// WMO weather codes, as used by Open-Meteo.
+const char *weatherText(int code){
+  if(code==0)return "CLEAR";
+  if(code<=2)return "FAIR";
+  if(code==3)return "CLOUDY";
+  if(code<=48)return "FOG";
+  if(code<=57)return "DRIZZLE";
+  if(code<=67)return "RAIN";
+  if(code<=77)return "SNOW";
+  if(code<=82)return "SHOWERS";
+  if(code<=86)return "SNOW";
+  return "STORMS";
+}
+// Icon about 60 px wide at scale 4, centered on x,y.
+void weatherIcon(Adafruit_GFX &t,int x,int y,int k,int code,bool day,uint32_t beat){
+  auto R=[k](int v){return v*k/4;};
+  const bool clear=code==0,partly=code>0&&code<=2,fog=code==45||code==48;
+  const bool snow=(code>=71&&code<=77)||code==85||code==86,storm=code>=95;
+  const bool rain=(code>=51&&code<=67)||(code>=80&&code<=82)||storm;
+  if(clear||partly){
+    const int sx=partly?x-R(10):x,sy=partly?y-R(10):y;
+    if(day){
+      t.fillCircle(sx,sy,R(13),0xFE60);
+      for(int i=0;i<8;i++){
+        const float a=i*PI/4;
+        t.drawLine(sx+(int)(R(17)*cosf(a)),sy+(int)(R(17)*sinf(a)),
+                   sx+(int)(R(23)*cosf(a)),sy+(int)(R(23)*sinf(a)),0xFE60);
+      }
+    }else{
+      t.fillCircle(sx,sy,R(15),0xEF7D);t.fillCircle(sx+R(7),sy-R(5),R(13),BLACK);
+    }
+    if(clear)return;
+  }
+  const uint16_t cloud=rain||snow?0x9CF3:0xC618;
+  t.fillCircle(x-R(12),y+R(2),R(10),cloud);t.fillCircle(x+R(2),y-R(5),R(15),cloud);
+  t.fillCircle(x+R(16),y+R(3),R(9),cloud);t.fillRect(x-R(12),y+R(2),R(29),R(11),cloud);
+  if(fog)for(int i=0;i<3;i++)t.drawFastHLine(x-R(22)+(i%2)*R(6),y+R(17+i*5),R(40),0x8410);
+  if(storm)t.fillTriangle(x+R(3),y+R(12),x-R(8),y+R(27),x+R(1),y+R(24),0xFE60);
+  if(rain||snow)for(int i=0;i<3;i++){
+    const int px=x-R(12)+i*R(13),py=y+R(17)+(int)((beat+i*2)%3)*R(3);
+    if(snow)t.fillCircle(px,py+R(3),max(1,R(2)),WHITE);
+    else t.drawLine(px,py,px-R(3),py+R(8),0x4D5F);
+  }
+}
+// "72°" with a drawn degree sign, since the fonts only hold plain ASCII.
+void temperature(Adafruit_GFX &t,int value,int centerX,int y,int sz,uint16_t color){
+  const String text(value);
+  const int r=sz+1,w=textWidth(t,text,sz),x=centerX-(w+2*r+4)/2;
+  t.setTextColor(color);t.setCursor(x,y+CAPS[sz-1]);t.print(text);t.setFont(nullptr);
+  t.drawCircle(x+w+4+r,y+r,r,color);
+  if(sz>1)t.drawCircle(x+w+4+r,y+r,r-1,color);
+}
+void rightFrame(Adafruit_GFX &t,uint16_t main,uint16_t alt);
+void viewWeather(Adafruit_GFX &t,const Settings &c,const Weather &w,uint32_t beat){
+  rightFrame(t,0x6EFB,0x28C8);
+  if(!w.valid){
+    center(t,"WEATHER",92,2,0x6EFB);
+    center(t,c.locationSet?"WAITING...":"SET LOCATION",126,1,WHITE);
+    return;
+  }
+  center(t,weatherText(w.code),36,1,0x6EFB);
+  weatherIcon(t,73,79,4,w.code,w.day,beat);
+  temperature(t,shownTemp(w.temp,c),157,62,4,WHITE);
+  center(t,"FEELS "+String(shownTemp(w.feels,c)),117,1,DIM);
+  center(t,"HIGH "+String(shownTemp(w.high,c))+"   LOW "+String(shownTemp(w.low,c)),141,1,WHITE);
+  center(t,"RAIN "+String(w.rain)+"%",162,1,0x4D5F);
+  if(w.sunrise[0]&&w.sunset[0]){
+    // Sunrise and sunset follow the chosen 12/24-hour format.
+    auto clockText=[&](const char *hhmm){
+      int h=atoi(hhmm);if(!c.clock24){h%=12;if(!h)h=12;}
+      return String(h)+String(hhmm+2);
+    };
+    center(t,"SUN "+clockText(w.sunrise)+"-"+clockText(w.sunset),184,1,0xFE60);
+  }
+}
 void drawClock(Adafruit_GFX &clockTft,const Settings &c,int holidayTheme,
-               time_t now,bool showIp,const String &ip){
-  uint16_t accent=primaryColor(holidayTheme),second=secondaryColor(holidayTheme);
-  clockTft.fillScreen(BLACK);ring(clockTft,accent,second);
-  if(now<1700000000){center(clockTft,"SYNCING TIME",102,2,WHITE);return;}
+               time_t now,bool showIp,const String &ip,const Weather &w){
+  const uint16_t accent=primaryColor(holidayTheme),second=secondaryColor(holidayTheme);
+  clockTft.fillScreen(BLACK);
+  if(now<1700000000){ring(clockTft,accent,second);center(clockTft,"SYNCING TIME",112,2,WHITE);return;}
   struct tm t;dateTimeLocal(now,c,t);
-  int h=t.tm_hour;bool pm=h>=12;if(!c.clock24){h%=12;if(h==0)h=12;}
-  char buf[48];snprintf(buf,sizeof(buf),c.clock24?"%02d:%02d":"%d:%02d",h,t.tm_min);
-  center(clockTft,String(buf),81,4,WHITE,200);
-  if(c.showSeconds){snprintf(buf,sizeof(buf),":%02d",t.tm_sec);center(clockTft,String(buf),124,2,accent);}
+  // Sixty tick marks; with seconds on, they light up as the minute passes.
+  for(int i=0;i<60;i++){
+    const float a=i*PI/30.0f-PI/2,ca=cosf(a),sa=sinf(a);
+    const int inner=i%5==0?107:112;
+    const uint16_t color=(c.showSeconds&&i<=t.tm_sec)?accent:(i%5==0?0x8410:0x39E7);
+    clockTft.drawLine(120+(int)lroundf(inner*ca),120+(int)lroundf(inner*sa),
+                      120+(int)lroundf(117*ca),120+(int)lroundf(117*sa),color);
+  }
+  int h=t.tm_hour;const bool pm=h>=12;if(!c.clock24){h%=12;if(h==0)h=12;}
+  static const char* week[]={"SUNDAY","MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY"};
+  // With weather available, the day moves up to make room for it.
+  center(clockTft,String(week[t.tm_wday]),w.valid?28:44,1,second);
+  if(w.valid){
+    weatherIcon(clockTft,93,57,2,w.code,w.day,0);
+    temperature(clockTft,shownTemp(w.temp,c),140,49,2,WHITE);
+  }
+  const bool twoDigits=c.clock24||h>=10;
+  const int width=twoDigits?174:134;
+  int x=(240-width)/2;
+  if(twoDigits){bigDigit(clockTft,x,78,h/10,WHITE);x+=40;}
+  bigDigit(clockTft,x,78,h%10,WHITE);x+=34;
+  clockTft.fillCircle(x+10,96,5,accent);clockTft.fillCircle(x+10,120,5,accent);x+=20;
+  bigDigit(clockTft,x,78,t.tm_min/10,WHITE);bigDigit(clockTft,x+40,78,t.tm_min%10,WHITE);
   String zone=effectiveZoneLabel(now,c);
   if(zone.length()>9){int off=c.utcOffset/3600;zone=String("UTC")+(off>=0?String("+"):String(""))+String(off);}
-  String sub=(c.clock24?String(""):(pm?String("PM "):String("AM ")))+zone;
-  center(clockTft,sub,143,sub.length()>13?1:2,accent,180);
-  static const char* week[]={"SUN","MON","TUE","WED","THU","FRI","SAT"};
-  center(clockTft,String(week[t.tm_wday]),171,2,second);
+  center(clockTft,(c.clock24?String(""):(pm?String("PM  "):String("AM  ")))+zone,152,1,accent,180);
+  char buf[40];
   if(c.dateFormat==0)snprintf(buf,sizeof(buf),"%02d/%02d/%04d",t.tm_mon+1,t.tm_mday,t.tm_year+1900);
   else if(c.dateFormat==1)snprintf(buf,sizeof(buf),"%02d/%02d/%04d",t.tm_mday,t.tm_mon+1,t.tm_year+1900);
   else snprintf(buf,sizeof(buf),"%04d-%02d-%02d",t.tm_year+1900,t.tm_mon+1,t.tm_mday);
   // Show the IP IN PLACE OF the date during setup, not below the visible dial.
-  if(showIp)center(clockTft,ip,195,1,DIM,154);
-  else center(clockTft,String(buf),195,1,second);
+  if(showIp)center(clockTft,ip,180,1,DIM,154);
+  else center(clockTft,String(buf),178,2,WHITE);
 }
 void renderClock(const Settings &c,int holidayTheme){
   const time_t now=time(nullptr);
   const bool showIp=WiFi.status()==WL_CONNECTED&&(millis()<30000UL||!c.locationSet);
   const String ip=showIp?WiFi.localIP().toString():String();
-  present(clockTft,[&](Adafruit_GFX &t){drawClock(t,c,holidayTheme,now,showIp,ip);});
+  const Weather w=currentWeather();
+  present(clockTft,[&](Adafruit_GFX &t){drawClock(t,c,holidayTheme,now,showIp,ip,w);});
 }
 void rightFrame(Adafruit_GFX &t,uint16_t main,uint16_t alt){
   t.fillScreen(BLACK);ring(t,main,alt);
+}
+bool remembranceDay(int id);
+// Greeting shown on the day itself, in the local language where it differs.
+String dayGreeting(int id,const Settings &c){
+  if(remembranceDay(id))return "WE REMEMBER";
+  if(id==H_CHRISTMAS||id==H_CHRISTMASEVE){
+    if(c.region==REG_DE)return "FROHE WEIHNACHTEN";
+    if(c.region==REG_SE||c.region==REG_NO)return "GOD JUL";
+    if(c.region==REG_DK)return "GLAEDELIG JUL";
+    return "MERRY CHRISTMAS";
+  }
+  switch(id){
+    case H_NEWYEAR:case H_NEWYEARSEVE:return "HAPPY NEW YEAR";
+    case H_HALLOWEEN:return "HAPPY HALLOWEEN";
+    case H_EASTER:return "HAPPY EASTER";
+    case H_THANKSGIVING:return "GIVE THANKS";
+    case H_VALENTINE:return "HAPPY VALENTINE'S";
+    case H_MIDSUMMER:return c.region==REG_SE?"GLAD MIDSOMMAR":"GOD SANKTHANS";
+    case H_GOODFRIDAY:return "GOOD FRIDAY";
+    case H_CONSTNO:return c.region==REG_NO?"GRATULERER MED DAGEN":"CELEBRATE TODAY";
+    default:return "CELEBRATE TODAY";
+  }
 }
 String dateShort(CalendarDate d){static const char *months[]={"","JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"};char b[20];snprintf(b,sizeof(b),"%s %d",months[clampI(d.month,1,12)],d.day);return String(b);}
 // Short screen labels keep important words legible at 2x rather than
@@ -1115,7 +1438,7 @@ String displayName(int id,const Settings &c){
     case H_STANDREW:return "ST ANDREW'S";
     case H_STGEORGE:return "ST GEORGE'S";
     case H_BOXING:return "BOXING DAY";
-    case H_STSTEPHEN:return "ST STEPHEN'S";
+    case H_STSTEPHEN:return c.region>=REG_DE?"2ND CHRISTMAS":"ST STEPHEN'S";
     case H_NEWYEAR:return "NEW YEAR";
     case H_VALENTINE:return "VALENTINE'S";
     case H_EASTER:return "EASTER";
@@ -1143,6 +1466,16 @@ String displayName(int id,const Settings &c){
     case H_SPRINGBANKUK:return "SPRING BANK DAY";
     case H_PENTECOST:return "PENTECOST";
     case H_IMBOLC:return "IMBOLC";
+    case H_ASCENSION:return "ASCENSION";
+    case H_UNITYDE:return "UNITY DAY";
+    case H_STNICHOLAS:return "ST NICHOLAS";
+    case H_WALPURGIS:return "WALPURGIS";
+    case H_NATIONALSE:return "NATIONAL DAY";
+    case H_CONSTNO:return c.region==REG_NO?"17. MAI":"NORWAY DAY";
+    case H_CONSTDK:return c.region==REG_DK?"GRUNDLOVSDAG":"DENMARK DAY";
+    case H_MIDSUMMER:return "MIDSUMMER";
+    case H_LUCIA:return "LUCIA";
+    case H_VICTORIACA:return "VICTORIA DAY";
     default:return holidayName(id,c);
   }
 }
@@ -1155,42 +1488,38 @@ void viewHoliday(Adafruit_GFX &holidayTft,const Settings &c,const HolidayPick &p
   const uint8_t eventTheme=holidayTheme(id);
   const bool seasonal=c.seasonalScenes && c.autoHoliday && pick.days>30;
   const uint8_t visualTheme=seasonal?seasonTheme(today,c.region):eventTheme;
-  const uint16_t main=primaryColor(visualTheme),alt=secondaryColor(visualTheme);
-  rightFrame(holidayTft,main,alt);
-  // A larger title and strong contrast; the scene is the visual focus.
+  const uint16_t main=primaryColor(visualTheme);
+  holidayTft.fillScreen(BLACK);
+  countdownRing(holidayTft,pick.days,main);
   String title=seasonal?(visualTheme==9?"SPRING":visualTheme==10?"SUMMER":visualTheme==11?"AUTUMN":"WINTER"):
     displayName(id,c);
-  const int titleSize=(int)title.length()<=textCapacity(44,2,170)?2:1;
-  center(holidayTft,title,44,titleSize,main,170);
   if(seasonal) festiveArt(holidayTft,visualTheme,c.motionEnabled?beat:0,0);
   else sceneArtwork(holidayTft,id,c,c.motionEnabled?beat:0,stage);
+  // Long names drop to the small size, a little lower where the dial is wider.
+  center(holidayTft,title,textWidth(holidayTft,title,2)<=safeTextWidth(40,CAPS[1])?40:50,2,main);
+  const String unit=pick.days==1?"DAY":"DAYS";
   if(view==1){ // Large countdown
-    if(pick.days==0){center(holidayTft,"TODAY!",158,3,WHITE,174);}
-    else{center(holidayTft,String(pick.days),151,4,WHITE,175);
-         center(holidayTft,pick.days==1?"DAY":"DAYS",190,2,main,142);}
-  }else if(view==2 || pick.days==0){ // Celebration / greeting
-    if(pick.days==0){
-      String shortGreeting=(id==H_CHRISTMAS?"MERRY CHRISTMAS":id==H_HALLOWEEN?"HAPPY HALLOWEEN":
-        id==H_EASTER?"HAPPY EASTER":id==H_NEWYEAR?"HAPPY NEW YEAR":
-        remembranceDay(id)?"WE REMEMBER":id==H_GOODFRIDAY?"GOOD FRIDAY":"CELEBRATE TODAY");
-      wrapped(holidayTft,shortGreeting,156,2,20,2,WHITE);
-    }else{
-      center(holidayTft,"COMING SOON",165,2,WHITE,156);
-      center(holidayTft,String(pick.days)+" DAYS",186,2,main,140);
-    }
-  }else{ // Living scene - keep a small, readable countdown under the art.
-    if(seasonal){
-      center(holidayTft,"NEXT: "+displayName(id,c),156,1,WHITE,150);
-      center(holidayTft,String(pick.days)+" DAYS",180,2,main,155);
-    }else{
-      center(holidayTft,pick.days==1?"TOMORROW":String(pick.days)+" DAYS",171,2,WHITE,170);
-    }
+    if(pick.days==0)center(holidayTft,"TODAY!",162,3,WHITE);
+    else{center(holidayTft,String(pick.days),153,4,WHITE);center(holidayTft,unit,195,1,main);}
+  }else if(pick.days==0){
+    wrapped(holidayTft,dayGreeting(id,c),159,2,24,WHITE);
+  }else if(view==2){
+    center(holidayTft,"COMING SOON",158,1,WHITE);
+    center(holidayTft,String(pick.days)+" "+unit,182,2,main);
+  }else if(seasonal){
+    center(holidayTft,displayName(id,c),158,1,WHITE);
+    center(holidayTft,"IN "+String(pick.days)+" "+unit,182,2,main);
+  }else if(pick.days==1){
+    center(holidayTft,"TOMORROW",170,2,WHITE);
+  }else{
+    center(holidayTft,String(pick.days),156,3,WHITE);
+    center(holidayTft,unit,192,1,main);
   }
 }
 
 void viewUpcoming(Adafruit_GFX &holidayTft,const Settings &c,CalendarDate today){
   rightFrame(holidayTft,0x6EFB,0x28C8);
-  center(holidayTft,"UP NEXT",37,2,0x6EFB);
+  center(holidayTft,"UP NEXT",32,1,0x6EFB);
   int32_t origin=daysFromCivil(today.year,today.month,today.day);
   bool used[TOTAL_HOLIDAYS]={};
   for(int row=0;row<2;row++){
@@ -1204,19 +1533,28 @@ void viewUpcoming(Adafruit_GFX &holidayTft,const Settings &c,CalendarDate today)
     }
     if(best==-1)break;
     used[best]=true;
-    // Two generous rows, not three cramped rows near the circular edge.
-    const int y=78+row*64;
-    String label=displayName(best,c);
-    int sz=(int)label.length()<=textCapacity(y,2,190)?2:1;
-    center(holidayTft,label,y,sz,row==0?WHITE:0xBDB7,190);
-    String when=days==0?"TODAY":dateShort(dt)+" "+String(days)+"D";
-    int whenSize=(int)when.length()<=textCapacity(y+23,2,184)?2:1;
-    center(holidayTft,when,y+23,whenSize,row==0?GOLD:0x6EFB,184);
+    const int y=68+row*74;
+    center(holidayTft,displayName(best,c),y,2,WHITE);
+    String when=days==0?String("TODAY"):dateShort(dt)+"  -  "+String(days)+(days==1?" day":" days");
+    center(holidayTft,when,y+27,1,row==0?GOLD:0x6EFB);
+    if(row==0)holidayTft.drawFastHLine(72,124,96,0x4208);
   }
 }
+// 0 scene, 1 countdown, 2 greeting, 3 up next, 4 rotate, 5 weather.
+// Rotation includes weather only once there is something to show.
+int activeView(const Settings &c,uint32_t now){
+  if(c.view!=4)return c.view;
+  const int count=currentWeather().valid?5:4;
+  const int slot=(now/((uint32_t)c.rotateSeconds*1000UL))%count;
+  return slot==4?5:slot;
+}
 void renderRight(const Settings &c,CalendarDate today){
-  int mode=c.view;
-  if(mode==4)mode=(millis()/((uint32_t)c.rotateSeconds*1000UL))%4;
+  const int mode=activeView(c,millis());
+  if(mode==5){
+    const Weather w=currentWeather();
+    const uint32_t beat=c.motionEnabled?millis()/650UL:0;
+    present(holidayTft,[&](Adafruit_GFX &t){viewWeather(t,c,w,beat);});return;
+  }
   if(mode==3){present(holidayTft,[&](Adafruit_GFX &t){viewUpcoming(t,c,today);});return;}
   HolidayPick pick=nextHoliday(today,c,c.autoHoliday?0:1);
   if(pick.id<0){
@@ -1240,6 +1578,13 @@ void getConfig(){
   d["region"]=c.region;d["holiday"]=c.holiday;d["autoHoliday"]=c.autoHoliday;
   d["showWorldwide"]=c.showWorldwide;d["seasonalScenes"]=c.seasonalScenes;
   d["motionEnabled"]=c.motionEnabled;d["includeObservances"]=c.includeObservances;
+  d["tempUnit"]=c.tempUnit;
+  const Weather w=currentWeather();
+  if(w.valid){
+    JsonObject o=d["weather"].to<JsonObject>();
+    o["temp"]=shownTemp(w.temp,c);o["high"]=shownTemp(w.high,c);o["low"]=shownTemp(w.low,c);
+    o["rain"]=w.rain;o["text"]=weatherText(w.code);o["unit"]=useFahrenheit(c)?"F":"C";
+  }
   d["view"]=c.view;d["rotateSeconds"]=c.rotateSeconds;d["testStage"]=c.testStage;
   JsonArray list=d["holidays"].to<JsonArray>();
   for(int i=0;i<TOTAL_HOLIDAYS;i++){
@@ -1274,6 +1619,7 @@ void saveLocation(){
   String site=server.arg("site");site.trim();if(site.length()>30)site.remove(30);
   xSemaphoreTake(guard,portMAX_DELAY);cfg.lat=lat;cfg.lon=lon;cfg.site=site;
   cfg.locationSet=true;cfg.timezone="UTC";cfg.tzAbbr="UTC";cfg.utcOffset=0;
+  weather.valid=false;
   xSemaphoreGive(guard);savePrefs();needTimezone=true;refreshClock=true;refreshHoliday=true;
   JsonDocument d;d["message"]="Location saved. Time zone will update automatically.";jsonReply(d);
 }
@@ -1284,7 +1630,7 @@ void saveDisplay(){
   int view=server.arg("view").toInt(),period=server.arg("rotateSeconds").toInt();
   int date=server.arg("dateFormat").toInt();
   int tzMode=server.arg("tzMode").toInt();
-  if(region<0||region>5||id<0||id>=TOTAL_HOLIDAYS||view<0||view>4||period<10||period>60||date<0||date>2||tzMode<0||tzMode>=ZONE_COUNT){bad("Invalid screen preference");return;}
+  if(region<0||region>REGION_MAX||id<0||id>=TOTAL_HOLIDAYS||view<0||view>5||period<10||period>60||date<0||date>2||tzMode<0||tzMode>=ZONE_COUNT){bad("Invalid screen preference");return;}
   Settings c=snapshot();
   c.region=region;c.holiday=id;c.autoHoliday=server.arg("autoHoliday")=="1";
   c.showWorldwide=server.arg("showWorldwide")=="1";
@@ -1292,7 +1638,8 @@ void saveDisplay(){
   c.motionEnabled=server.arg("motionEnabled")=="1";
   c.includeObservances=server.arg("includeObservances")=="1";
   c.testStage=server.hasArg("testStage")?clampI(server.arg("testStage").toInt(),-1,4):-1;
-  c.view=view;c.rotateSeconds=period;c.dateFormat=date;c.tzMode=tzMode;
+  c.view=view;c.rotateSeconds=period;
+  if(server.hasArg("tempUnit"))c.tempUnit=clampI(server.arg("tempUnit").toInt(),0,2);c.dateFormat=date;c.tzMode=tzMode;
   c.clock24=server.arg("clock24")=="1";c.showSeconds=server.arg("seconds")=="1";
   for(int i=0;i<3;i++){
     String n=server.arg(String("name")+String(i));n.trim();if(n.length()>24)n.remove(24);
@@ -1313,12 +1660,12 @@ void saveDisplay(){
   cfg.showWorldwide=c.showWorldwide;cfg.seasonalScenes=c.seasonalScenes;
   cfg.motionEnabled=c.motionEnabled;cfg.includeObservances=c.includeObservances;cfg.testStage=c.testStage;
   cfg.view=c.view;cfg.rotateSeconds=c.rotateSeconds;cfg.dateFormat=c.dateFormat;
-  cfg.tzMode=c.tzMode;
+  cfg.tzMode=c.tzMode;cfg.tempUnit=c.tempUnit;
   cfg.clock24=c.clock24;cfg.showSeconds=c.showSeconds;
   for(int i=0;i<3;i++)cfg.custom[i]=c.custom[i];
   xSemaphoreGive(guard);
   configureTimezone(c.tzMode);
-  if(c.tzMode==0){needTimezone=true;lastTZ=0;}
+  if(c.tzMode==0)needTimezone=true;
   savePrefs();refreshClock=true;refreshHoliday=true;
   JsonDocument d;d["message"]="Season Clock settings saved. No restart needed.";jsonReply(d);
 }
@@ -1351,7 +1698,7 @@ void setup(){
   startAP();connectHome();initWeb();
   configTime(0,0,"pool.ntp.org","time.google.com");
   configureTimezone(cfg.tzMode);
-  xTaskCreatePinnedToCore(timezoneWorker,"timezone",10240,nullptr,1,nullptr,0);
+  xTaskCreatePinnedToCore(weatherWorker,"weather",10240,nullptr,1,nullptr,0);
 }
 void loop(){
   server.handleClient();
@@ -1361,7 +1708,8 @@ void loop(){
   static int previousMode=-1,previousId=-1;static int32_t previousDate=-1;
   Settings c=snapshot();time_t utc=time(nullptr);
   CalendarDate today=utc>1700000000?localDate(utc,c):CalendarDate{2026,1,1};
-  HolidayPick chosen=nextHoliday(today,c,c.autoHoliday?0:1);
+  static HolidayPick chosen;static uint32_t prevPick=0;
+  if(!prevPick||refreshHoliday||refreshClock||now-prevPick>=1000){prevPick=now;chosen=nextHoliday(today,c,c.autoHoliday?0:1);}
   int theme=chosen.id>=0?holidayTheme(chosen.id):4;
   if(now-prevClockPoll>=1000){
     prevClockPoll=now;
@@ -1372,10 +1720,10 @@ void loop(){
       renderClock(c,theme);
     }
   }
-  int mode=c.view==4?(int)((now/((uint32_t)c.rotateSeconds*1000UL))%4):c.view;
+  int mode=activeView(c,now);
   int32_t dnum=daysFromCivil(today.year,today.month,today.day);
   // Animation frames run about once per 650ms.
-  uint32_t minimum=((mode==0||mode==1||mode==2) && c.motionEnabled)?650UL:30000UL;
+  uint32_t minimum=((mode<=2||mode==5) && c.motionEnabled)?650UL:30000UL;
   if(refreshHoliday||mode!=previousMode||chosen.id!=previousId||dnum!=previousDate||now-prevRight>=minimum){
     previousMode=mode;previousId=chosen.id;previousDate=dnum;prevRight=now;
     refreshHoliday=false;

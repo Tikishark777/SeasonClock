@@ -3,41 +3,103 @@
 
 static const char SEASON_UI[] PROGMEM = R"FESTIVEHTML(
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#121023"><title>Season Clock | Holiday Clock Control</title>
+<meta name="theme-color" content="#101418"><title>Season Clock</title>
 <style>
-:root{color-scheme:dark;--bg:#0c171d;--panel:#18272d;--edge:#46585c;--accent:#e1c891;--ink:#fbf5e8;--muted:#b9c6c4}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 85% -10%,#263f3c 0,transparent 45%),radial-gradient(circle at 1% 30%,#233345 0,transparent 45%),var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;padding:15px}
-main{max-width:870px;margin:auto;padding-bottom:46px}header{text-align:center;padding:26px 10px 24px}.eyebrow{text-transform:uppercase;letter-spacing:.19em;color:#b8d5bc;font-size:12px;font-weight:800}h1{font-size:clamp(2.5rem,7vw,4rem);letter-spacing:-.055em;line-height:1.02;margin:11px 0;color:#e1c891}h2{font-size:1.19rem;margin:0 0 10px}p{color:var(--muted);margin:7px 0}small{color:var(--muted)}.pill{display:inline-block;color:#f1e2c1;border:1px solid #96795e;padding:4px 11px;border-radius:99px;font-size:12px;margin-top:11px}
-.card{background:linear-gradient(135deg,#1d3035,#14212c);border:1px solid var(--edge);border-radius:17px;padding:22px;margin-bottom:16px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:13px}.triple{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:11px}.row{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.row>*{flex:1}.row button{flex:0 0 auto}
-label{display:block;font-weight:650;font-size:14px;color:#f6e4ed;margin:13px 0 5px}input,select,button{font:inherit}input,select{width:100%;padding:11px 12px;min-height:46px;color:#fff;background:#0d1a21;border:1px solid #607475;border-radius:9px}input:focus,select:focus,button:focus{outline:2px solid #ffcf83;outline-offset:2px}button{background:var(--accent);color:#1b1020;border:0;border-radius:9px;padding:12px 16px;font-weight:800;min-height:46px;cursor:pointer}button.secondary{background:#344a4f;color:#fff4ed;border:1px solid #726585}.check{display:flex;align-items:center;gap:11px;margin:13px 0}.check input{width:18px;height:18px;min-height:0}.check span{flex:1}
-.msg{white-space:pre-wrap;overflow-wrap:anywhere;background:#0e1b23;border:1px solid #607475;padding:11px;border-radius:10px;margin-top:12px;font-size:13px}.summary{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#0e1b23;border:1px solid #52696c;border-radius:9px;padding:13px}.metric b{display:block;color:#e9d4a0;font-size:1.2rem}.metric small{font-size:12px}.result{width:100%;text-align:left;display:block;background:#263d44;color:#fff;border:1px solid #745f80;margin:6px 0}.custom{padding:13px;border:1px solid #52696c;background:#15262c;border-radius:12px;margin:9px 0}.custom>strong{color:#e1c891;font-size:13px}.hint{font-size:12px}a{color:#ffd2a3}footer{padding:25px 12px;text-align:center;color:#a99bad;font-size:12px}
-@media(max-width:620px){.cols{grid-template-columns:1fr}.card{padding:16px}.row{display:block}.row button{width:100%;margin-top:8px}.triple{grid-template-columns:1fr 1fr}.triple>div:first-child{grid-column:1/-1}}
-</style></head><body><main><header><div class="eyebrow">Moments, beautifully displayed</div><h1>Season Clock</h1><p>Living scenes, meaningful dates, and a beautiful clock.</p><span class="pill">v0.4.0 · International living scenes test</span></header>
-<section class="card"><h2>Connection & celebration</h2><p id="network">Connecting to your Season Clock…</p><div class="summary"><div class="metric"><small>Featured occasion</small><b id="occasion">Waiting for clock</b></div><div class="metric"><small>Countdown</small><b id="days">—</b></div><div class="metric"><small>Event date</small><b id="eventDate">—</b></div><div class="metric"><small>Time zone</small><b id="zone">UTC</b></div></div>
-<p class="hint" style="margin-top:15px"><b>Current scene:</b> <span id="sceneStage">Waiting for calendar</span></p>
-<div class="msg"><b>Holiday background:</b> <span id="funFact">Facts appear here in larger, readable text instead of on the small round screen.</span></div></section>
-<section class="card"><h2>1 · Connect to home Wi-Fi</h2><p class="hint">On first setup, connect your phone to <b>SeasonClock-Setup</b> with password <b>Season2027!</b>. Then visit <b>http://192.168.4.1/</b>. Season Clock requires 2.4 GHz Wi-Fi.</p><div class="row"><button type="button" id="scan" class="secondary">Scan nearby Wi-Fi</button><select id="networks" aria-label="Wi-Fi networks"><option value="">Choose a network or enter its name below</option></select></div><form id="wifi"><label for="ssid">Home Wi-Fi network name</label><input id="ssid" required maxlength="32" autocomplete="off"><label for="wifiPassword">Wi-Fi password</label><input id="wifiPassword" type="password" maxlength="63"><button type="submit" style="margin-top:13px">Save Wi-Fi settings</button></form><div id="wifiMsg" class="msg">Once connected, return your phone to its regular home Wi-Fi and open the clock's IP address in your browser.</div></section>
-<section class="card"><h2>2 · Choose your clock location</h2><p class="hint">A location makes the clock show the correct time zone and daylight saving offset. Search for a city after reconnecting your phone to home Wi-Fi; city search itself needs Internet.</p><div class="row"><input id="searchQuery" placeholder="Search city (e.g. Seattle)" aria-label="Search city"><button id="search" class="secondary" type="button">Find city</button></div><div id="results"></div><form id="location"><label for="site">Location label</label><input id="site" maxlength="30" placeholder="Your town"><div class="cols"><div><label for="lat">Latitude</label><input id="lat" type="number" min="-90" max="90" step="any" required></div><div><label for="lon">Longitude</label><input id="lon" type="number" min="-180" max="180" step="any" required></div></div><button type="submit" style="margin-top:13px">Save location</button></form><div id="locMsg" class="msg">The clock uses UTC until the location's time zone is retrieved.</div></section>
-<section class="card"><h2>3 · Your regional calendar</h2><p>Choose relevant celebrations for your region. You can also deliberately enable holidays from elsewhere in the world.</p><div class="cols"><div><label for="region">Country / regional calendar</label><select id="region"><option value="0">United States</option><option value="1">United Kingdom</option><option value="2">Ireland (Republic)</option><option value="3">Canada</option><option value="4">Australia</option><option value="5">France</option></select></div><div><label for="mode">Theme selection</label><select id="mode"><option value="1">Automatic · Next relevant holiday</option><option value="0">Manual · My selected holiday</option></select></div></div>
-<label class="check"><input type="checkbox" id="world"><span>Show worldwide holidays in the manual list (optional)</span></label>
-<label class="check"><input type="checkbox" id="cultural" checked><span>Include optional cultural and religious observances</span></label>
-<div id="manualWrap"><label for="holiday">Holiday / occasion</label><select id="holiday"></select></div>
-<label class="check"><input type="checkbox" id="seasonalScenes" checked><span>Show peaceful seasonal scenery when the next celebration is more than 30 days away</span></label>
-<label class="check"><input type="checkbox" id="motionEnabled" checked><span>Animate snow, lights, leaves, and sparkles</span></label>
-<p class="hint">Automatic mode uses your region's listed celebrations and personal dates. By default, manual mode does too; the worldwide switch includes other countries. This is a themed calendar, not a statutory public-holiday schedule.</p></section>
-<section class="card"><h2>4 · Living scenes &amp; time</h2><p class="hint">Scenes change in five stages. For hardware testing, choose Manual mode and use the optional stage selector below; reset it to Real calendar before everyday use. The preview is different from the calendar countdown.</p><div class="cols"><div><label for="view">Display view</label><select id="view"><option value="0">Living holiday scene + countdown</option><option value="1">Big countdown</option><option value="2">Celebration greeting</option><option value="3">Next occasions</option><option value="4">Rotate four views</option></select></div><div><label for="period">Seconds per rotating view</label><select id="period"><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></div></div>
-<label for="testStage">Scene stage test (no calendar waiting required)</label><select id="testStage"><option value="-1">Real calendar · automatic stage</option><option value="0">Stage 1 · 30+ days</option><option value="1">Stage 2 · 30 to 8 days</option><option value="2">Stage 3 · Final week</option><option value="3">Stage 4 · Tomorrow</option><option value="4">Stage 5 · Celebration day</option></select><p class="hint">This changes the artwork stage only; the countdown still shows real days remaining.</p><h2 style="margin-top:24px">Left-hand clock</h2><p class="hint">The calendar region controls which holidays appear; it does not set your clock time. Choose an explicit time zone below if automatic location time does not update. Manual presets include daylight-saving rules where applicable.</p><label for="tzMode">Clock time zone</label><select id="tzMode"><option value="0">Automatic from saved clock location</option><option value="1">US / Canada · Pacific (PST/PDT)</option><option value="2">US / Canada · Mountain (MST/MDT)</option><option value="3">US / Canada · Central (CST/CDT)</option><option value="4">US / Canada · Eastern (EST/EDT)</option><option value="5">Alaska (AKST/AKDT)</option><option value="6">Arizona (MST, no DST)</option><option value="7">Hawaii (HST)</option><option value="8">United Kingdom (GMT/BST)</option><option value="9">Ireland (GMT/IST)</option><option value="10">Central Europe (CET/CEST)</option><option value="11">Eastern Europe (EET/EEST)</option><option value="12">Australia · Sydney/Melbourne (AEST/AEDT)</option><option value="13">Australia · Queensland (AEST)</option><option value="14">New Zealand (NZST/NZDT)</option><option value="15">India (IST)</option><option value="16">Japan (JST)</option><option value="17">China (CST)</option><option value="18">UTC</option></select><div class="cols"><div><label for="clock24">Time format</label><select id="clock24"><option value="0">12-hour AM/PM</option><option value="1">24-hour</option></select></div><div><label for="date">Date format</label><select id="date"><option value="0">US (MM/DD/YYYY)</option><option value="1">International (DD/MM/YYYY)</option><option value="2">ISO (YYYY-MM-DD)</option></select></div></div><label class="check"><input type="checkbox" id="seconds"><span>Show seconds</span></label></section>
-<section class="card"><h2>5 · Personalized celebrations</h2><p class="hint">Save up to three birthdays, anniversaries or other celebrations. Use a title plus month/day. They repeat annually, including in Automatic mode. February 29 events only reappear in leap years.</p><div id="customs"></div><button id="apply" type="button" style="width:100%;margin-top:8px">Apply all holiday & clock settings</button><div id="displayMsg" class="msg">Changes update without reflashing the firmware.</div></section>
-<footer>Created and maintained by <a href="https://github.com/Tikishark777">John Christensen (@Tikishark777)</a> · Season Clock is a hobby information display. The UI is for a trusted home network. Dates do not account for national substitute bank holidays.</footer>
-</main><script>
+:root{color-scheme:dark;--bg:#101418;--card:#191f25;--line:#2b343d;--ink:#f4f1ea;--muted:#98a4ad;--accent:#e3c58a;--field:#11161b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:620px;margin:auto;padding:0 16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:18px 0 10px}
+h1{font-size:1.3rem;margin:0;letter-spacing:-.02em}
+#status{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:4px 11px}
+#status.on{color:#9fd8a8;border-color:#3d6b48}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:2px}
+nav button{flex:1;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--muted);padding:12px 2px;font-size:14px}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+main{padding-top:16px;padding-bottom:110px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 12px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
+input,select,button{font:inherit}
+input,select{width:100%;min-height:46px;padding:10px 12px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{min-height:44px;padding:10px 16px;border:0;border-radius:10px;background:var(--accent);color:#1c160b;font-weight:700;cursor:pointer}
+button.quiet{background:#28313a;color:var(--ink)}
+button.wide{width:100%;margin-top:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:14px;font-weight:400;padding:11px 0;margin:0;border-top:1px solid var(--line)}
+.sw b{display:block;font-size:15px}.sw small,p,.hint{color:var(--muted);font-size:13px;margin:6px 0 0}
+.sw input{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--accent)}
+.hero{text-align:center;padding:26px 18px}
+.hero .big{font-size:4.2rem;font-weight:800;line-height:1.05;color:var(--accent)}
+.hero .name{font-size:1.35rem;font-weight:700}
+dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0;font-size:14px}dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.date-row{display:grid;grid-template-columns:1fr 1fr 80px;gap:8px;margin-top:8px}.date-row input:first-child{grid-column:1/-1}
+.date-row{grid-template-columns:1fr 90px;margin-bottom:14px}
+.msg{font-size:13px;color:var(--muted);margin-top:10px}.msg.bad{color:#f0a29a}
+.setup{border-color:var(--accent)}
+.result{display:block;width:100%;text-align:left;margin-top:6px;background:#28313a;color:var(--ink);font-weight:500}
+details summary{cursor:pointer;color:var(--muted);font-size:14px}
+#savebar{position:fixed;left:0;right:0;bottom:0;background:#151b20;border-top:1px solid var(--line);padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
+#savebar .wrap{display:flex;align-items:center;gap:12px}#displayMsg{flex:1;margin:0}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:14px}
+@media(max-width:420px){.two{grid-template-columns:1fr}}
+</style></head><body>
+<header class="wrap"><h1>Season Clock</h1><span id="status">Connecting…</span></header>
+<nav><div class="wrap" role="tablist">
+<button type="button" role="tab" data-tab="home">Home</button><button type="button" role="tab" data-tab="holidays">Holidays</button><button type="button" role="tab" data-tab="screens">Screens</button><button type="button" role="tab" data-tab="clock">Clock</button><button type="button" role="tab" data-tab="wifi">Wi-Fi</button>
+</div></nav>
+<main class="wrap">
+
+<section data-panel="home">
+<div class="card hero"><p>Next celebration</p><div class="name" id="occasion">Waiting for the clock</div><div class="big" id="days">—</div><p id="eventDate"></p></div>
+<div class="card"><h2>Weather</h2><p id="weather">Set your location on the Clock tab to see local weather.</p></div>
+<div class="card"><h2>About this day</h2><p id="funFact">Choose your region on the Holidays tab.</p></div>
+<div class="card"><h2>Your clock</h2><dl><dt>Time zone</dt><dd id="zone">UTC</dd><dt>Scene stage</dt><dd id="sceneStage">—</dd><dt>Address</dt><dd id="network">—</dd></dl></div>
+</section>
+
+<section data-panel="holidays">
+<div class="card"><h2>Calendar</h2>
+<label for="region">Country</label><select id="region"><option value="0">United States</option><option value="1">United Kingdom</option><option value="3">Canada</option><option value="2">Ireland</option><option value="4">Australia</option><option value="6">Germany</option><option value="7">Sweden</option><option value="8">Norway</option><option value="9">Denmark</option></select>
+<label for="mode">What to count down to</label><select id="mode"><option value="1">The next holiday, automatically</option><option value="0">One holiday that I pick</option></select>
+<div id="manualWrap"><label for="holiday">Holiday</label><select id="holiday"></select><label class="sw"><span><b>Include other countries</b><small>Adds their holidays to the list above</small></span><input type="checkbox" id="world"></label></div>
+<label class="sw"><span><b>Religious and cultural days</b><small>Such as Ascension, Lucia and Good Friday</small></span><input type="checkbox" id="cultural"></label></div>
+<div class="card"><h2>My dates</h2><p>Up to three birthdays or anniversaries. They repeat every year.</p><div class="date-row"><input id="name0" maxlength="24" placeholder="Birthday, anniversary…" aria-label="Name of date 1"><select id="month0" aria-label="Month of date 1"><option value="0">—</option><option value="1">January</option><option value="2">February</option><option value="3">March</option><option value="4">April</option><option value="5">May</option><option value="6">June</option><option value="7">July</option><option value="8">August</option><option value="9">September</option><option value="10">October</option><option value="11">November</option><option value="12">December</option></select><input id="day0" type="number" min="1" max="31" placeholder="Day" aria-label="Day of date 1"></div><div class="date-row"><input id="name1" maxlength="24" placeholder="Birthday, anniversary…" aria-label="Name of date 2"><select id="month1" aria-label="Month of date 2"><option value="0">—</option><option value="1">January</option><option value="2">February</option><option value="3">March</option><option value="4">April</option><option value="5">May</option><option value="6">June</option><option value="7">July</option><option value="8">August</option><option value="9">September</option><option value="10">October</option><option value="11">November</option><option value="12">December</option></select><input id="day1" type="number" min="1" max="31" placeholder="Day" aria-label="Day of date 2"></div><div class="date-row"><input id="name2" maxlength="24" placeholder="Birthday, anniversary…" aria-label="Name of date 3"><select id="month2" aria-label="Month of date 3"><option value="0">—</option><option value="1">January</option><option value="2">February</option><option value="3">March</option><option value="4">April</option><option value="5">May</option><option value="6">June</option><option value="7">July</option><option value="8">August</option><option value="9">September</option><option value="10">October</option><option value="11">November</option><option value="12">December</option></select><input id="day2" type="number" min="1" max="31" placeholder="Day" aria-label="Day of date 3"></div></div>
+</section>
+
+<section data-panel="screens">
+<div class="card"><h2>Right screen</h2><div class="two"><div><label for="view">Shows</label><select id="view"><option value="0">Holiday scene</option><option value="1">Big countdown</option><option value="2">Greeting</option><option value="3">Next two occasions</option><option value="5">Weather</option><option value="4">Rotate through all</option></select></div><div id="periodWrap"><label for="period">Change every</label><select id="period"><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></div></div></div>
+<div class="card"><h2>Scenery</h2><label class="sw"><span><b>Animation</b><small>Snow, lights, leaves and sparkles</small></span><input type="checkbox" id="motionEnabled"></label><label class="sw"><span><b>Seasonal scenery</b><small>When the next holiday is over 30 days away</small></span><input type="checkbox" id="seasonalScenes"></label></div>
+<div class="card"><details><summary>Preview a scene stage (testing)</summary><label for="testStage">Stage</label><select id="testStage"><option value="-1">Off: follow the calendar</option><option value="0">30+ days before</option><option value="1">30 to 8 days before</option><option value="2">Final week</option><option value="3">The day before</option><option value="4">The day itself</option></select><p>Changes the artwork only, not the countdown. Turns off after a restart.</p></details></div>
+</section>
+
+<section data-panel="clock">
+<div id="locStep" class="card setup" hidden><h2>Step 2 of 2</h2>Find your city so the clock shows the right time and weather.</div>
+<div class="card"><h2>Location</h2><p>Current: <b id="place">Not set</b></p><label for="searchQuery">Find your city</label><input id="searchQuery" placeholder="e.g. Seattle"><button id="search" class="quiet wide" type="button">Search</button><div id="results"></div>
+<details style="margin-top:12px"><summary>Enter coordinates instead</summary><form id="location"><label for="site">Name</label><input id="site" maxlength="30"><div class="two"><div><label for="lat">Latitude</label><input id="lat" type="number" min="-90" max="90" step="any" required></div><div><label for="lon">Longitude</label><input id="lon" type="number" min="-180" max="180" step="any" required></div></div><button type="submit" class="quiet wide">Save location</button></form></details><div id="locMsg" class="msg" role="status"></div></div>
+<div class="card"><h2>Left screen</h2><label for="tzMode">Time zone</label><select id="tzMode"><option value="0">Automatic from location</option><option value="1">US / Canada · Pacific (PST/PDT)</option><option value="2">US / Canada · Mountain (MST/MDT)</option><option value="3">US / Canada · Central (CST/CDT)</option><option value="4">US / Canada · Eastern (EST/EDT)</option><option value="5">Alaska (AKST/AKDT)</option><option value="6">Arizona (MST, no DST)</option><option value="7">Hawaii (HST)</option><option value="8">United Kingdom (GMT/BST)</option><option value="9">Ireland (GMT/IST)</option><option value="10">Central Europe (CET/CEST)</option><option value="11">Eastern Europe (EET/EEST)</option><option value="12">Australia · Sydney/Melbourne (AEST/AEDT)</option><option value="13">Australia · Queensland (AEST)</option><option value="14">New Zealand (NZST/NZDT)</option><option value="15">India (IST)</option><option value="16">Japan (JST)</option><option value="17">China (CST)</option><option value="18">UTC</option></select><div class="two"><div><label for="clock24">Time format</label><select id="clock24"><option value="0">12-hour</option><option value="1">24-hour</option></select></div><div><label for="date">Date format</label><select id="date"><option value="0">MM/DD/YYYY</option><option value="1">DD/MM/YYYY</option><option value="2">YYYY-MM-DD</option></select></div></div><label for="tempUnit">Temperature</label><select id="tempUnit"><option value="0">Automatic for your country</option><option value="1">Fahrenheit</option><option value="2">Celsius</option></select><label class="sw" style="margin-top:14px"><span><b>Seconds ring</b><small>Lights up around the edge of the dial</small></span><input type="checkbox" id="seconds"></label></div>
+</section>
+
+<section data-panel="wifi">
+<div id="wifiStep" class="card setup" hidden><h2>Step 1 of 2</h2>Connect the clock to your home Wi-Fi.</div>
+<div class="card"><h2>Home Wi-Fi</h2><button type="button" id="scan" class="quiet wide" style="margin-top:0">Scan for networks</button><label for="networks">Networks found</label><select id="networks"><option value="">Scan first, or type the name below</option></select>
+<form id="wifi"><label for="ssid">Network name</label><input id="ssid" required maxlength="32" autocomplete="off"><label for="wifiPassword">Password</label><input id="wifiPassword" type="password" maxlength="63"><button type="submit" class="wide">Connect</button></form><div id="wifiMsg" class="msg" role="status">2.4 GHz networks only.</div></div>
+<div class="card"><h2>Can't reach the clock?</h2><p>Join the <b>SeasonClock-Setup</b> network (password <b>Season2027!</b>) and open <b>http://192.168.4.1/</b></p></div>
+</section>
+<footer>Season Clock v0.6.0 · John Christensen (@Tikishark777)</footer>
+</main>
+<div id="savebar" hidden><div class="wrap"><div id="displayMsg" class="msg" role="status">Unsaved changes</div><button id="apply" type="button">Save</button></div></div>
+<script>
 const $=x=>document.getElementById(x);
 const form=x=>new URLSearchParams(x);
 async function api(url,options){const r=await fetch(url,options),txt=await r.text();let j;try{j=JSON.parse(txt)}catch{throw Error('Unexpected response (HTTP '+r.status+')')}if(!r.ok||j.error)throw Error(j.error||'HTTP '+r.status);return j}
-function note(id,msg,bad=false){$(id).textContent=msg;$(id).style.borderColor=bad?'#de847c':'#745f80'}
-const names=['Christmas Day','Boxing Day',"St. Stephen's Day", "New Year's Day", "Valentine's Day",'Easter Sunday','Good Friday','Easter Monday','Whit Monday','Halloween','Thanksgiving','Independence Day',"St. Patrick's Day","Mother's Day","Father's Day","Remembrance Day","Canada Day","Australia Day","Bonfire Night","New Year's Eve","Earth Day","St. Brigid's Day","May Bank Holiday","June Bank Holiday","August Bank Holiday","October Bank Holiday","Custom celebration 1","Custom celebration 2","Custom celebration 3"];
-for(let i=0;i<3;i++){const wrap=document.createElement('div');wrap.className='custom';const strong=document.createElement('strong');strong.textContent='CUSTOM '+(i+1);wrap.append(strong);const row=document.createElement('div');row.className='triple';for(const [id,label,type,min,max,placeholder] of [[`name${i}`,'Occasion name','text','','','Birthday, anniversary…'],[`month${i}`,'Month (1–12)','number','1','12','Month'],[`day${i}`,'Day (1–31)','number','1','31','Day']]){const div=document.createElement('div'),lab=document.createElement('label'),inp=document.createElement('input');lab.textContent=label;lab.htmlFor=id;inp.id=id;inp.type=type;inp.placeholder=placeholder;if(type==='number'){inp.min=min;inp.max=max;}else inp.maxLength=24;div.append(lab,inp);row.append(div)}wrap.append(row);$('customs').append(wrap)}
+function note(id,msg,bad=false){$(id).textContent=msg;$(id).classList.toggle('bad',bad)}
+function show(tab){for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==tab;for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',b.dataset.tab===tab);window.scrollTo(0,0)}
+for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>show(b.dataset.tab);
+show('home');
 let loadedHolidays=[];
-function toggleMode(){$('manualWrap').hidden=$('mode').value==='1'}
+function toggleMode(){$('manualWrap').hidden=$('mode').value==='1';$('periodWrap').hidden=$('view').value!=='4'}
 function updateHolidayOptions(){
   const region=Number($('region').value),world=$('world').checked,previous=$('holiday').value;
   $('holiday').replaceChildren();
@@ -45,25 +107,56 @@ function updateHolidayOptions(){
     const allowed=(world || item.custom || (Number(item.regions)&(1<<region))) && ($('cultural').checked || !item.cultural);
     if(!allowed)continue;
     const opt=document.createElement('option');opt.value=item.id;
-    opt.textContent=item.name||names[item.id]||'Custom occasion';$('holiday').append(opt);
+    opt.textContent=item.name||'Custom occasion';$('holiday').append(opt);
   }
   if([...$('holiday').options].some(x=>x.value===previous))$('holiday').value=previous;
   else if($('holiday').options.length)$('holiday').selectedIndex=0;
 }
 $('mode').addEventListener('change',toggleMode);
+$('view').addEventListener('change',toggleMode);
 $('region').addEventListener('change',updateHolidayOptions);
 $('world').addEventListener('change',updateHolidayOptions);
 $('cultural').addEventListener('change',updateHolidayOptions);
-let initial=true;
-async function refresh(){try{const d=await api('/api/config');$('network').textContent=d.wifi==='connected'?'Connected · Open http://'+d.homeIp+'/ on your home Wi-Fi':'Not connected to home Wi-Fi · Setup: http://192.168.4.1/';$('occasion').textContent=d.nextName||'Waiting for time';$('days').textContent=d.daysLeft===undefined?'—':d.daysLeft===0?'Today!':d.daysLeft+' days';$('eventDate').textContent=d.nextDate||'—';$('zone').textContent=(d.tzMode===0&&!d.autoZoneReady?'UTC · awaiting location':'')||(d.tzAbbr||'UTC');
-$('funFact').textContent=d.funFact||'Set a region and event to see information.';
-$('sceneStage').textContent=d.sceneDescription||'Waiting for clock';if(initial){$('site').value=d.site||'';$('lat').value=d.locationSet?d.lat:'';$('lon').value=d.locationSet?d.lon:'';$('region').value=d.region??0;$('mode').value=d.autoHoliday?'1':'0';loadedHolidays=d.holidays||[];$('world').checked=!!d.showWorldwide;$('seasonalScenes').checked=d.seasonalScenes!==false;$('motionEnabled').checked=d.motionEnabled!==false;$('cultural').checked=d.includeObservances!==false;updateHolidayOptions();if([...$('holiday').options].some(x=>x.value===String(d.holiday??0)))$('holiday').value=d.holiday??0;$('view').value=d.view??0;$('testStage').value=d.testStage??-1;$('period').value=d.rotateSeconds??20;$('clock24').value=d.clock24?'1':'0';$('tzMode').value=d.tzMode??0;$('date').value=d.dateFormat??0;$('seconds').checked=!!d.seconds;for(let i=0;i<3;i++){const c=d.custom?.[i]||{};$('name'+i).value=c.name||'';$('month'+i).value=c.month||'';$('day'+i).value=c.day||'';}toggleMode();initial=false;}}catch(e){$('network').textContent='Cannot reach Season Clock: '+e.message}}
+let initial=true,dirty=false;
+function fill(d){
+  $('site').value=d.site||'';$('lat').value=d.locationSet?d.lat:'';$('lon').value=d.locationSet?d.lon:'';
+  // A country saved by an older version may no longer be offered.
+  $('region').value=d.region??0;const dropped=$('region').selectedIndex<0;if(dropped)$('region').value=0;
+  $('mode').value=d.autoHoliday?'1':'0';loadedHolidays=d.holidays||[];$('world').checked=!!d.showWorldwide;
+  $('seasonalScenes').checked=d.seasonalScenes!==false;$('motionEnabled').checked=d.motionEnabled!==false;$('cultural').checked=d.includeObservances!==false;
+  updateHolidayOptions();if([...$('holiday').options].some(x=>x.value===String(d.holiday??0)))$('holiday').value=d.holiday??0;
+  $('view').value=d.view??0;$('tempUnit').value=d.tempUnit??0;$('testStage').value=d.testStage??-1;$('period').value=d.rotateSeconds??20;$('clock24').value=d.clock24?'1':'0';$('tzMode').value=d.tzMode??0;$('date').value=d.dateFormat??0;$('seconds').checked=!!d.seconds;
+  for(let i=0;i<3;i++){const c=d.custom?.[i]||{};$('name'+i).value=c.name||'';$('month'+i).value=c.month||0;$('day'+i).value=c.day||''}
+  toggleMode();
+  if(dropped){setDirty(true);note('displayMsg','Please choose your country on the Holidays tab, then save.')}
+}
+function setDirty(on){dirty=on;$('savebar').hidden=!on}
+async function refresh(){try{
+  const d=await api('/api/config'),online=d.wifi==='connected';
+  $('status').textContent=online?'Connected':'Setup mode';$('status').classList.toggle('on',online);
+  $('network').textContent='http://'+(online?d.homeIp:'192.168.4.1')+'/';
+  $('occasion').textContent=d.nextName||'Waiting for the time';
+  $('days').textContent=d.daysLeft===undefined?'—':d.daysLeft===0?'Today!':d.daysLeft;
+  $('eventDate').textContent=d.daysLeft===undefined?'':(d.daysLeft>0?(d.daysLeft===1?'day to go · ':'days to go · '):'')+d.nextDate;
+  $('zone').textContent=d.tzMode===0&&!d.autoZoneReady?'UTC (set your location)':d.tzAbbr||'UTC';
+  $('funFact').textContent=d.funFact||'Choose your region on the Holidays tab.';
+  $('sceneStage').textContent=d.sceneDescription||'—';
+  const w=d.weather;
+  $('weather').textContent=w?w.temp+'°'+w.unit+' · '+w.text.toLowerCase()+' · high '+w.high+'°, low '+w.low+'° · rain '+w.rain+'%':d.locationSet?'Waiting for the next weather update.':'Set your location on the Clock tab to see local weather.';
+  $('place').textContent=d.locationSet?(d.site||d.lat+', '+d.lon):'Not set';
+  $('wifiStep').hidden=online;$('locStep').hidden=!online||d.locationSet;
+  if(initial){fill(d);initial=false;show(!online?'wifi':!d.locationSet?'clock':'home')}
+}catch(e){$('status').textContent='Not reachable';$('status').classList.remove('on')}}
+async function saveLocation(){try{const d=await api('/api/location',{method:'POST',body:form({site:$('site').value,lat:$('lat').value,lon:$('lon').value})});note('locMsg',d.message);await refresh()}catch(e){note('locMsg',e.message,true)}}
+// Anything on these tabs is stored by the Save button.
+for(const id of ['region','mode','holiday','world','cultural','view','period','motionEnabled','seasonalScenes','testStage','tzMode','tempUnit','clock24','date','seconds','name0','month0','day0','name1','month1','day1','name2','month2','day2'])
+  $(id).addEventListener('input',()=>{setDirty(true);note('displayMsg','Unsaved changes')});
 $('scan').onclick=async()=>{note('wifiMsg','Scanning Wi-Fi…');try{const d=await api('/api/scan');const list=$('networks');list.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Select network';list.append(blank);let seen=new Set();for(const n of d.networks||[]){if(!n.ssid||seen.has(n.ssid))continue;seen.add(n.ssid);const op=document.createElement('option');op.value=n.ssid;op.textContent=n.ssid+' ('+n.rssi+' dBm)';list.append(op)}note('wifiMsg','Found '+seen.size+' networks. Select yours and enter its password.')}catch(e){note('wifiMsg',e.message,true)}};
 $('networks').onchange=()=>{if($('networks').value)$('ssid').value=$('networks').value};
 $('wifi').onsubmit=async e=>{e.preventDefault();try{const d=await api('/api/wifi',{method:'POST',body:form({ssid:$('ssid').value,password:$('wifiPassword').value})});note('wifiMsg',d.message)}catch(e){note('wifiMsg',e.message,true)}};
-$('search').onclick=async()=>{const q=$('searchQuery').value.trim();if(q.length<2){note('locMsg','Enter a city name.',true);return}const pane=$('results');pane.textContent='Searching cities…';try{const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(q)+'&count=6&language=en&format=json');if(!r.ok)throw Error('City search unavailable');const d=await r.json();pane.replaceChildren();for(const item of d.results||[]){const place=[item.name,item.admin1,item.country].filter(Boolean).join(', ');const btn=document.createElement('button');btn.className='result';btn.type='button';btn.textContent=place;btn.onclick=()=>{$('site').value=place.slice(0,30);$('lat').value=item.latitude;$('lon').value=item.longitude;pane.textContent='Selected '+place+'. Press Save location.'};pane.append(btn)}if(!(d.results||[]).length)pane.textContent='No results. Enter coordinates manually.'}catch(e){pane.textContent='City search unavailable. You can enter coordinates manually.'}};
-$('location').onsubmit=async e=>{e.preventDefault();try{const d=await api('/api/location',{method:'POST',body:form({site:$('site').value,lat:$('lat').value,lon:$('lon').value})});note('locMsg',d.message);await refresh()}catch(e){note('locMsg',e.message,true)}};
-$('apply').onclick=async()=>{const args={region:$('region').value,holiday:$('holiday').value,autoHoliday:$('mode').value,showWorldwide:$('world').checked?'1':'0',seasonalScenes:$('seasonalScenes').checked?'1':'0',motionEnabled:$('motionEnabled').checked?'1':'0',includeObservances:$('cultural').checked?'1':'0',testStage:$('testStage').value,view:$('view').value,rotateSeconds:$('period').value,clock24:$('clock24').value,tzMode:$('tzMode').value,dateFormat:$('date').value,seconds:$('seconds').checked?'1':'0'};for(let i=0;i<3;i++){args['name'+i]=$('name'+i).value;args['month'+i]=$('month'+i).value||'0';args['day'+i]=$('day'+i).value||'0'}note('displayMsg','Saving your celebration…');try{const d=await api('/api/display',{method:'POST',body:form(args)});note('displayMsg',d.message);await refresh()}catch(e){note('displayMsg',e.message,true)}};
+$('search').onclick=async()=>{const q=$('searchQuery').value.trim();if(q.length<2){note('locMsg','Enter a city name.',true);return}const pane=$('results');pane.textContent='Searching cities…';try{const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(q)+'&count=6&language=en&format=json');if(!r.ok)throw Error('City search unavailable');const d=await r.json();pane.replaceChildren();for(const item of d.results||[]){const place=[item.name,item.admin1,item.country].filter(Boolean).join(', ');const btn=document.createElement('button');btn.className='result';btn.type='button';btn.textContent=place;btn.onclick=()=>{$('site').value=place.slice(0,30);$('lat').value=item.latitude;$('lon').value=item.longitude;pane.replaceChildren();saveLocation()};pane.append(btn)}if(!(d.results||[]).length)pane.textContent='No results. Enter coordinates manually.'}catch(e){pane.textContent='City search unavailable. You can enter coordinates manually.'}};
+$('location').onsubmit=e=>{e.preventDefault();saveLocation()};
+$('apply').onclick=async()=>{const args={region:$('region').value,holiday:$('holiday').value,autoHoliday:$('mode').value,showWorldwide:$('world').checked?'1':'0',seasonalScenes:$('seasonalScenes').checked?'1':'0',motionEnabled:$('motionEnabled').checked?'1':'0',includeObservances:$('cultural').checked?'1':'0',testStage:$('testStage').value,view:$('view').value,tempUnit:$('tempUnit').value,rotateSeconds:$('period').value,clock24:$('clock24').value,tzMode:$('tzMode').value,dateFormat:$('date').value,seconds:$('seconds').checked?'1':'0'};for(let i=0;i<3;i++){args['name'+i]=$('name'+i).value;args['month'+i]=$('month'+i).value||'0';args['day'+i]=$('day'+i).value||'0'}note('displayMsg','Saving…');try{const d=await api('/api/display',{method:'POST',body:form(args)});note('displayMsg','Saved');dirty=false;setTimeout(()=>{if(!dirty)setDirty(false)},1500);await refresh()}catch(e){note('displayMsg',e.message,true)}};
 refresh();setInterval(refresh,15000);
 </script></body></html>
 )FESTIVEHTML";
