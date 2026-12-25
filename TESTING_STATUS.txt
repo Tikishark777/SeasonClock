@@ -1,0 +1,35 @@
+SEASON CLOCK v0.3.0 PREVIEW — TESTING STATUS
+============================================
+
+COMPLETED IN THIS WORKSPACE
+- Source package, PlatformIO config, GitHub Actions workflow, installer manifest all present.
+- C++ firmware syntax checked using local C++ stubs for Arduino APIs.
+  IMPORTANT: this is NOT a real ESP32/PlatformIO compile.
+- Actual copied calendar calculation code compiled and passed host-side C++ tests for:
+  Republic of Ireland holiday filtering and optional worldwide selection,
+  St. Brigid's Day (2026/2027 and Friday exception),
+  Irish June and October bank holidays,
+  Western Easter and Whit Monday,
+  Canada/U.S. regional Thanksgiving differences,
+  leap-day custom occasions and Gregorian date conversions.
+- Dashboard JavaScript: Node.js syntax check PASS.
+- Scene storyboard JavaScript: Node.js syntax check PASS.
+- Installer manifest JSON validated.
+
+NOT YET COMPLETED
+- PlatformIO compilation targeting ESP32-WROOM-32 (requires GitHub Actions).
+- Testing on your actual two GC9A01 circular displays.
+- Real-world Wi-Fi, timezone, animations, and text layout checks on hardware.
+- A finished/validated original printable housing.
+
+WHAT TO DO NEXT
+1. Create an empty public repository under Tikishark777 called SeasonClock.
+2. Upload the ZIP contents (including .github/workflows/build.yml).
+3. Set Settings > Pages > GitHub Actions.
+4. Check Actions for a green result; send any build error before flashing.
+5. Only then flash an ESP32 intended for Season Clock.
+6. Test Ireland's manual holiday choices, both time-zone modes, and the five
+   holiday stages with the scene preview. Test in the physical displays too.
+7. Keep FestiveOrb as backup until the new project is operating correctly.
+
+THIS IS A PREVIEW, NOT A VERIFIED STABLE v1.0 RELEASE.

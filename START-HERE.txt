@@ -1,0 +1,22 @@
+SEASON CLOCK — START HERE (v0.3.0 PREVIEW)
+==========================================
+This is a NEW project identity, with its own future housing and GitHub site.
+
+1. Create https://github.com/Tikishark777/SeasonClock as an empty PUBLIC repository.
+2. Extract this ZIP on your Windows PC.
+3. On GitHub, upload the files and folders INSIDE the extracted directory.
+4. Make sure .github/workflows/build.yml appears in the repo Code page!
+   If missing, GitHub > Add file > Create new file > enter exactly
+   .github/workflows/build.yml
+   Then copy/paste the bundled COPY-WORKFLOW.txt contents into the editor.
+5. Settings > Pages > Source: GitHub Actions.
+6. Actions: wait for a green build. Red X means do NOT flash yet.
+7. Installer: https://tikishark777.github.io/SeasonClock/
+8. FLASH ONLY A TEST ESP32. Existing SkyOrb and TideLantern are not affected.
+
+Wi-Fi after flash: SeasonClock-Setup / password Season2027!
+Phone dashboard: http://192.168.4.1/
+New name uses fresh saved settings; configure home Wi-Fi/location/timezone.
+
+Do not delete FestiveOrb until Season Clock runs correctly on hardware.
+See README.md for wiring, features and the full instructions.
