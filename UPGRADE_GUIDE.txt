@@ -1,0 +1,35 @@
+SEASON CLOCK v0.4.0 — UPDATE EXISTING GITHUB REPOSITORY (WINDOWS PC)
+
+This is a test build, not yet a stable v1.0 release.
+
+1. Keep your existing GitHub repository: https://github.com/Tikishark777/SeasonClock
+2. Extract the smaller Fix-Upload ZIP. DO NOT upload the ZIP itself.
+3. In GitHub Code tab, choose Add file > Upload files (or + button > Upload files).
+4. Drag the extracted src and web-installer folders, and README.md,
+   START-HERE.txt, TESTING_STATUS.txt, UPGRADE_GUIDE.txt, into the upload area.
+   GitHub should show files including src/main.cpp and web-installer/manifest.json.
+   Confirm it says replaced existing files, NOT a nested extra folder.
+5. Commit changes to main. The .github/workflows/build.yml already in your repo
+   will automatically compile and deploy. No new repository or workflow needed.
+6. Under Actions, open the new run; wait for its final green checkmark.
+   A red X means open the failed step and read the error; DO NOT flash.
+7. Once successful, refresh https://tikishark777.github.io/SeasonClock/
+   with Ctrl+Shift+R if it shows an older version. Check manifest version 0.4.0.
+8. FLASH ONLY ON A SPARE TEST ESP32. Browser flashing may erase saved settings.
+   Do not overwrite a working SkyOrb/TideLantern or sell it as stable yet.
+9. Connect to SeasonClock-Setup (password Season2027!), configure home 2.4 GHz Wi-Fi,
+   select location and manual time zone if UTC remains, then open the dashboard.
+10. Set Manual holiday, choose (for example) Christmas, select Living scene,
+    turn motion ON and use Scene stage test 0/1/2/3/4; Apply settings each time.
+    Compare visible artwork and movement. Restore Real calendar stage (-1).
+11. Check Ireland doesn't display July 4 without worldwide checkbox; choose France
+    to check Bastille Day and UK to check Bonfire Night. Test Whit Monday flowers,
+    Halloween carved grin, Australia summer Christmas, four seasons.
+
+CAVEATS
+- Online storyboard is richer than the 240x240 ESP32 vector artwork.
+- Scenes redraw ~650ms and may flicker on physical TFT. Capture videos/photos
+  before declaring the next version stable.
+- Astronomical equinox/solstice dates use approximate days, not exact solar ephemerides.
+- Country calendars are themed selections, not authoritative statutory holiday lists.
+- We cannot certify this build until GitHub Actions compiles it on the user's repo.

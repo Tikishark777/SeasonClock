@@ -1,6 +1,6 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v0.3.0 Evolving Scene Preview - independent holiday clock by John Christensen (@Tikishark777).
+ * v0.4.0 International Living Scenes Test - independent holiday clock by John Christensen (@Tikishark777).
  * Compatible with original SkyOrb dual GC9A01 hardware pinout (GulfCoastMaker).
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
@@ -24,16 +24,17 @@ static constexpr int CLK_CS=16, CLK_DC=17, CLK_RST=21;
 static constexpr int HOL_CS=5, HOL_DC=2, HOL_RST=4;
 static constexpr uint16_t BLACK=0x0000, WHITE=0xffff, DIM=0x7390, GOLD=0xfe29;
 static constexpr uint32_t TZ_PERIOD=6UL*3600000UL, AP_GRACE=15UL*60000UL;
-static constexpr int REG_US=0,REG_UK=1,REG_IE=2,REG_CA=3,REG_AU=4,REG_EU=5;
+static constexpr int REG_US=0,REG_UK=1,REG_IE=2,REG_CA=3,REG_AU=4,REG_FR=5;
 static constexpr uint8_t ALL_REGIONS=63;
 
 struct CustomDay {String title="";uint8_t month=0,day=0;};
 struct Settings {
   String ssid="",password="",site="",timezone="UTC",tzAbbr="UTC";
   float lat=0,lon=0;
-  int utcOffset=0,region=0,holiday=0,view=4,rotateSeconds=20,dateFormat=0,tzMode=0;
+  int utcOffset=0,region=0,holiday=0,view=0,rotateSeconds=20,dateFormat=0,tzMode=0;
   bool autoHoliday=true,clock24=false,showSeconds=false,locationSet=false;
-  bool showWorldwide=false,seasonalScenes=true,motionEnabled=true;
+  bool showWorldwide=false,seasonalScenes=true,motionEnabled=true,includeObservances=true;
+  int testStage=-1; // -1 = real calendar; 0..4 = visual preview (temporary setting).
   CustomDay custom[3];
 };
 struct CalendarDate {
@@ -48,36 +49,61 @@ enum HolidayId {
   H_INDEPENDENCE,H_STPATRICK,H_MOTHERS,H_FATHERS,H_REMEMBRANCE,
   H_CANADADAY,H_AUSTRALIADAY,H_BONFIRE,H_NEWYEARSEVE,H_EARTHDAY,
   H_STBRIGID,H_MAYBANK,H_JUNEBANK,H_AUGBANK,H_OCTBANK,
+  // Appended to preserve existing numeric IDs / saved manual selections.
+  H_CHRISTMASEVE,H_MEMORIALUS,H_LABORUS,H_STGEORGE,H_STDAVID,
+  H_STANDREW,H_REMEMBRANCESUNDAY,H_SPRINGBANKUK,H_ANZAC,
+  H_BASTILLE,H_ARMISTICEFR,H_LABORFR,H_VETERANSUS,H_PENTECOST,H_IMBOLC,
+  H_SPRINGEQ,H_SUMMERSOL,H_AUTUMNEQ,H_WINTERSOL,
   H_COUNT
 };
 static const HolidayDef HOLIDAYS[H_COUNT]={
-  {"Christmas Day",0,ALL_REGIONS,"Christmas trees became widely popular in the 1800s."},
-  {"Boxing Day",0,(1<<REG_UK)|(1<<REG_CA)|(1<<REG_AU),"Boxing Day is traditionally associated with gifts and giving."},
-  {"St. Stephen's Day",7,(1<<REG_IE)|(1<<REG_EU),"St. Stephen's Day is observed on December 26 in many countries."},
-  {"New Year's Day",4,ALL_REGIONS,"A fresh calendar year begins on January 1."},
-  {"Valentine's Day",3,ALL_REGIONS,"Valentine's Day is celebrated on February 14."},
-  {"Easter Sunday",2,ALL_REGIONS,"The date of Western Easter changes each year."},
-  {"Good Friday",7,ALL_REGIONS,"Good Friday occurs two days before Easter Sunday."},
-  {"Easter Monday",2,ALL_REGIONS,"Easter Monday is the day after Easter Sunday."},
-  {"Whit Monday",7,ALL_REGIONS,"Whit Monday falls 50 days after Easter Sunday."},
-  {"Halloween",1,ALL_REGIONS,"Jack-o'-lanterns have roots in older lantern traditions."},
-  {"Thanksgiving",6,(1<<REG_US)|(1<<REG_CA),"Thanksgiving dates differ in the United States and Canada."},
-  {"Independence Day",4,(1<<REG_US),"The United States celebrates Independence Day on July 4."},
-  {"St. Patrick's Day",5,ALL_REGIONS,"The shamrock is a familiar St. Patrick's Day symbol."},
-  {"Mother's Day",3,ALL_REGIONS,"Mother's Day is observed on different dates around the world."},
-  {"Father's Day",4,ALL_REGIONS,"Father's Day dates vary by region."},
-  {"Remembrance Day",7,ALL_REGIONS,"November 11 is a day of remembrance."},
-  {"Canada Day",4,(1<<REG_CA),"Canada Day is celebrated on July 1."},
-  {"Australia Day",4,(1<<REG_AU),"Australia Day is marked on January 26."},
-  {"Bonfire Night",1,(1<<REG_UK),"Bonfire Night is observed in the UK on November 5."},
-  {"New Year's Eve",4,ALL_REGIONS,"Many places welcome the new year at midnight on December 31."},
-  {"Earth Day",5,ALL_REGIONS,"Earth Day is marked on April 22."},
-  {"St. Brigid's Day",5,(1<<REG_IE),"St. Brigid's Day welcomes Ireland's early spring."},
-  {"May Bank Holiday",5,(1<<REG_IE)|(1<<REG_UK),"The May bank holiday welcomes the warmer season."},
-  {"June Bank Holiday",5,(1<<REG_IE),"Ireland's June bank holiday is the first Monday in June."},
-  {"August Bank Holiday",6,(1<<REG_IE),"The first Monday in August is an Irish bank holiday."},
-  {"October Bank Holiday",6,(1<<REG_IE),"Ireland's October bank holiday falls on the last Monday."}
+  {"Christmas Day",0,ALL_REGIONS,"A decorated evergreen is a Christmas tradition in many places."},
+  {"Boxing Day",0,(1<<REG_UK)|(1<<REG_CA)|(1<<REG_AU),"Boxing Day is observed on December 26 in several Commonwealth countries."},
+  {"St. Stephen's Day",7,(1<<REG_IE),"St. Stephen's Day is observed on December 26 in Ireland and parts of Europe."},
+  {"New Year's Day",4,ALL_REGIONS,"The first day of the Gregorian calendar year is January 1."},
+  {"Valentine's Day",3,ALL_REGIONS,"Valentine's Day is celebrated on February 14 in many countries."},
+  {"Easter Sunday",2,ALL_REGIONS,"Western Easter changes dates each year."},
+  {"Good Friday",7,ALL_REGIONS,"Good Friday is two days before Western Easter Sunday."},
+  {"Easter Monday",2,ALL_REGIONS,"Easter Monday follows Easter Sunday."},
+  {"Whit Monday",7,(1<<REG_IE)|(1<<REG_UK)|(1<<REG_FR),"Whit Monday follows Pentecost; it is not Ireland's modern June bank holiday."},
+  {"Halloween",1,ALL_REGIONS,"Jack-o'-lantern carving evolved from older lantern traditions."},
+  {"Thanksgiving",6,(1<<REG_US)|(1<<REG_CA),"U.S. and Canadian Thanksgiving occur in different months."},
+  {"Independence Day — USA",4,(1<<REG_US),"The United States celebrates Independence Day on July 4."},
+  {"St. Patrick's Day",5,(1<<REG_IE),"March 17 honors St. Patrick and is Ireland's national day."},
+  {"Mother's Day",3,ALL_REGIONS,"Mother's Day falls on different dates in different countries."},
+  {"Father's Day",4,ALL_REGIONS,"Father's Day varies between countries and regions."},
+  {"Remembrance Day",7,(1<<REG_CA)|(1<<REG_UK),"Remembrance Day is observed on November 11."},
+  {"Canada Day",4,(1<<REG_CA),"Canada Day falls on July 1."},
+  {"Australia Day",4,(1<<REG_AU),"Australia Day falls on January 26."},
+  {"Bonfire Night",1,(1<<REG_UK),"Guy Fawkes Night is marked on November 5 in Britain."},
+  {"New Year's Eve",4,ALL_REGIONS,"New Year's Eve is December 31."},
+  {"Earth Day",5,ALL_REGIONS,"Earth Day is observed internationally on April 22."},
+  {"St. Brigid's Day",5,(1<<REG_IE),"Ireland's St. Brigid's bank holiday is on the first Monday of February, or February 1 if it is a Friday."},
+  {"May Bank Holiday — Ireland",5,(1<<REG_IE),"Ireland's May bank holiday is the first Monday of May."},
+  {"June Bank Holiday — Ireland",5,(1<<REG_IE),"Ireland's June bank holiday is the first Monday of June."},
+  {"August Bank Holiday — Ireland",6,(1<<REG_IE),"Ireland's August bank holiday is the first Monday of August."},
+  {"October Bank Holiday — Ireland",6,(1<<REG_IE),"Ireland's October bank holiday is the last Monday of October."},
+  {"Christmas Eve",0,ALL_REGIONS,"Christmas Eve is December 24."},
+  {"Memorial Day — USA",7,(1<<REG_US),"In the U.S., Memorial Day is the last Monday of May."},
+  {"Labor Day — USA",4,(1<<REG_US),"In the U.S., Labor Day is the first Monday of September."},
+  {"St. George's Day — England",4,(1<<REG_UK),"St. George's Day is April 23 in England."},
+  {"St. David's Day — Wales",5,(1<<REG_UK),"Wales marks St. David's Day on March 1."},
+  {"St. Andrew's Day — Scotland",5,(1<<REG_UK),"Scotland marks St. Andrew's Day on November 30."},
+  {"Remembrance Sunday — UK",7,(1<<REG_UK),"In the UK, Remembrance Sunday is the second Sunday in November."},
+  {"Spring Bank Holiday — UK",5,(1<<REG_UK),"The late May bank holiday normally falls on the last Monday of May in England and Wales."},
+  {"ANZAC Day — Australia",7,(1<<REG_AU),"ANZAC Day is observed on April 25."},
+  {"Bastille Day — France",4,(1<<REG_FR),"France celebrates its national day on July 14."},
+  {"Armistice Day — France",7,(1<<REG_FR),"France marks the 1918 armistice on November 11."},
+  {"Labour Day — France",5,(1<<REG_FR),"The lily of the valley is closely associated with May 1 in France."},
+  {"Veterans Day — USA",7,(1<<REG_US),"Veterans Day in the United States is observed on November 11."},
+  {"Pentecost Sunday",7,(1<<REG_IE)|(1<<REG_UK)|(1<<REG_FR),"Pentecost Sunday falls 49 days after Easter Sunday."},
+  {"Imbolc — Seasonal Observance",5,(1<<REG_IE),"Imbolc is a traditional early-February seasonal observance."},
+  {"Spring Equinox",9,ALL_REGIONS,"The spring equinox marks a seasonal turning point; the hemisphere changes its date."},
+  {"Summer Solstice",10,ALL_REGIONS,"The summer solstice brings the longest daylight period of the year."},
+  {"Autumn Equinox",11,ALL_REGIONS,"The autumn equinox signals the arrival of astronomical autumn."},
+  {"Winter Solstice",12,ALL_REGIONS,"The winter solstice brings the shortest daylight period of the year."}
 };
+
 static constexpr int CUSTOM_START=H_COUNT, TOTAL_HOLIDAYS=H_COUNT+3;
 
 Adafruit_GC9A01A clockTft(CLK_CS,CLK_DC,CLK_RST);
@@ -136,35 +162,66 @@ CalendarDate holidayDate(int id,int year,const Settings &c){
   if(id>=CUSTOM_START&&id<TOTAL_HOLIDAYS){const CustomDay &v=c.custom[id-CUSTOM_START];return {year,v.month,v.day};}
   CalendarDate easter=westernEaster(year);
   switch(id){
-    case H_CHRISTMAS:return {year,12,25};case H_BOXING:case H_STSTEPHEN:return {year,12,26};
-    case H_NEWYEAR:return {year,1,1};case H_VALENTINE:return {year,2,14};
+    case H_CHRISTMAS:return {year,12,25};case H_CHRISTMASEVE:return {year,12,24};
+    case H_BOXING:case H_STSTEPHEN:return {year,12,26};
+    case H_NEWYEAR:return {year,1,1};case H_NEWYEARSEVE:return {year,12,31};
+    case H_VALENTINE:return {year,2,14};
     case H_EASTER:return easter;case H_GOODFRIDAY:return addDays(easter,-2);
-    case H_EASTERMONDAY:return addDays(easter,1);case H_WHITMONDAY:return addDays(easter,50);
+    case H_EASTERMONDAY:return addDays(easter,1);
+    case H_PENTECOST:return addDays(easter,49);case H_WHITMONDAY:return addDays(easter,50);
     case H_HALLOWEEN:return {year,10,31};
     case H_THANKSGIVING:return c.region==REG_CA?nthWeekday(year,10,1,2):nthWeekday(year,11,4,4);
     case H_INDEPENDENCE:return {year,7,4};case H_STPATRICK:return {year,3,17};
-    case H_MOTHERS:return (c.region==REG_UK||c.region==REG_IE)?addDays(easter,-21):nthWeekday(year,5,0,2);
+    case H_MOTHERS:{
+      if(c.region==REG_UK||c.region==REG_IE)return addDays(easter,-21);
+      if(c.region==REG_FR){CalendarDate may=lastWeekday(year,5,0);
+        if(daysFromCivil(may.year,may.month,may.day)==daysFromCivil(addDays(easter,49).year,addDays(easter,49).month,addDays(easter,49).day))return nthWeekday(year,6,0,1);
+        return may;}
+      return nthWeekday(year,5,0,2);
+    }
     case H_FATHERS:return c.region==REG_AU?nthWeekday(year,9,0,1):nthWeekday(year,6,0,3);
-    case H_REMEMBRANCE:return {year,11,11};case H_CANADADAY:return {year,7,1};
-    case H_AUSTRALIADAY:return {year,1,26};case H_BONFIRE:return {year,11,5};
-    case H_NEWYEARSEVE:return {year,12,31};case H_EARTHDAY:return {year,4,22};
+    case H_REMEMBRANCE:case H_ARMISTICEFR:case H_VETERANSUS:case H_MEMORIALUS /* handled below */:break;
+    default:break;
+  }
+  switch(id){
+    case H_REMEMBRANCE:case H_ARMISTICEFR:case H_VETERANSUS:return {year,11,11};
+    case H_MEMORIALUS:return lastWeekday(year,5,1);
+    case H_LABORUS:return nthWeekday(year,9,1,1);
+    case H_CANADADAY:return {year,7,1};case H_AUSTRALIADAY:return {year,1,26};
+    case H_BONFIRE:return {year,11,5};case H_EARTHDAY:return {year,4,22};
     case H_STBRIGID:return weekDay({year,2,1})==5?CalendarDate{year,2,1}:nthWeekday(year,2,1,1);
-    case H_MAYBANK:return nthWeekday(year,5,1,1);
-    case H_JUNEBANK:return nthWeekday(year,6,1,1);
-    case H_AUGBANK:return nthWeekday(year,8,1,1);
-    case H_OCTBANK:return lastWeekday(year,10,1);
+    case H_MAYBANK:return nthWeekday(year,5,1,1);case H_JUNEBANK:return nthWeekday(year,6,1,1);
+    case H_AUGBANK:return nthWeekday(year,8,1,1);case H_OCTBANK:return lastWeekday(year,10,1);
+    case H_STGEORGE:return {year,4,23};case H_STDAVID:return {year,3,1};
+    case H_STANDREW:return {year,11,30};
+    case H_REMEMBRANCESUNDAY:return nthWeekday(year,11,0,2);
+    case H_SPRINGBANKUK:return lastWeekday(year,5,1);
+    case H_ANZAC:return {year,4,25};case H_BASTILLE:return {year,7,14};
+    case H_LABORFR:return {year,5,1};case H_IMBOLC:return {year,2,1};
+    // Approximate equinox/solstice calendar dates for a decorative countdown.
+    // Exact astronomical instants vary by year and location; the interface labels them approximate.
+    case H_SPRINGEQ:return c.region==REG_AU?CalendarDate{year,9,22}:CalendarDate{year,3,20};
+    case H_SUMMERSOL:return c.region==REG_AU?CalendarDate{year,12,21}:CalendarDate{year,6,21};
+    case H_AUTUMNEQ:return c.region==REG_AU?CalendarDate{year,3,20}:CalendarDate{year,9,22};
+    case H_WINTERSOL:return c.region==REG_AU?CalendarDate{year,6,21}:CalendarDate{year,12,21};
     default:return {year,0,0};
   }
 }
+
 String holidayName(int id,const Settings &c){
   if(id>=CUSTOM_START&&id<TOTAL_HOLIDAYS)return c.custom[id-CUSTOM_START].title;
-  if(id==H_REMEMBRANCE&&c.region==REG_US)return "Veterans Day";
+  if(id==H_THANKSGIVING)return c.region==REG_CA?"Thanksgiving — Canada":"Thanksgiving — USA";
   return (id>=0&&id<H_COUNT)?String(HOLIDAYS[id].name):String("Holiday");
 }
 uint8_t holidayTheme(int id){return id>=CUSTOM_START?8:((id>=0&&id<H_COUNT)?HOLIDAYS[id].theme:4);}
 String holidayGreeting(int id,const Settings &c){
   switch(id){
     case H_CHRISTMAS:return "MERRY CHRISTMAS!";
+    case H_CHRISTMASEVE:return "CHRISTMAS EVE";
+    case H_NEWYEARSEVE:return "HAPPY NEW YEAR!";
+    case H_BASTILLE:return "BONNE FETE!";
+    case H_CANADADAY:return "HAPPY CANADA DAY!";
+    case H_SPRINGEQ:case H_SUMMERSOL:case H_AUTUMNEQ:case H_WINTERSOL:return "A NEW SEASON!";
     case H_BOXING:return "HAPPY BOXING DAY!";
     case H_STSTEPHEN:return "HAPPY ST. STEPHEN'S DAY";
     case H_NEWYEAR:return "HAPPY NEW YEAR!";
@@ -188,11 +245,20 @@ bool validCustom(const CustomDay &v){
   return civilFromDays(daysFromCivil(2024,v.month,v.day)).month==v.month &&
     civilFromDays(daysFromCivil(2024,v.month,v.day)).day==v.day;
 }
+bool culturalEvent(int id){
+  switch(id){
+    case H_GOODFRIDAY:case H_WHITMONDAY:case H_PENTECOST:case H_IMBOLC:
+    case H_STGEORGE:case H_STDAVID:case H_STANDREW:return true;
+    default:return false;
+  }
+}
 bool eventAvailable(int id,const Settings &c,bool autoMode){
   if(id>=CUSTOM_START&&id<TOTAL_HOLIDAYS)return validCustom(c.custom[id-CUSTOM_START]);
   if(id<0||id>=H_COUNT)return false;
+  if(!c.includeObservances && culturalEvent(id))return false;
   return ((HOLIDAYS[id].regions&(1<<c.region))!=0) || (!autoMode && c.showWorldwide);
 }
+
 CalendarDate nextEventDate(int id,CalendarDate today,const Settings &c){
   CalendarDate event=holidayDate(id,today.year,c);
   if(event.month==0)return event;
@@ -278,7 +344,7 @@ void savePrefs(){
   prefs.putBool("24h",c.clock24);prefs.putBool("seconds",c.showSeconds);prefs.putInt("date",c.dateFormat);
   prefs.putInt("tzmode",c.tzMode);
   prefs.putBool("world",c.showWorldwide);prefs.putBool("season",c.seasonalScenes);
-  prefs.putBool("motion",c.motionEnabled);
+  prefs.putBool("motion",c.motionEnabled);prefs.putBool("cultural",c.includeObservances);
   for(int i=0;i<3;i++){
     prefs.putString((String("custom")+i).c_str(),c.custom[i].title);
     prefs.putInt((String("cm")+i).c_str(),c.custom[i].month);
@@ -293,7 +359,7 @@ void loadPrefs(){
   cfg.timezone=prefs.getString("tz","UTC");cfg.tzAbbr=prefs.getString("abbr","UTC");
   cfg.utcOffset=prefs.getInt("offset",0);cfg.region=clampI(prefs.getInt("region",REG_US),0,5);
   cfg.holiday=clampI(prefs.getInt("holiday",H_CHRISTMAS),0,TOTAL_HOLIDAYS-1);
-  cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",4),0,4);
+  cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,4);
   cfg.rotateSeconds=clampI(prefs.getInt("period",20),10,60);
   cfg.clock24=prefs.getBool("24h",false);cfg.showSeconds=prefs.getBool("seconds",false);
   cfg.dateFormat=clampI(prefs.getInt("date",0),0,2);
@@ -301,6 +367,7 @@ void loadPrefs(){
   cfg.showWorldwide=prefs.getBool("world",false);
   cfg.seasonalScenes=prefs.getBool("season",true);
   cfg.motionEnabled=prefs.getBool("motion",true);
+  cfg.includeObservances=prefs.getBool("cultural",true);
   for(int i=0;i<3;i++){
     cfg.custom[i].title=prefs.getString((String("custom")+i).c_str(),"");
     cfg.custom[i].month=(uint8_t)clampI(prefs.getInt((String("cm")+i).c_str(),0),0,12);
@@ -323,7 +390,7 @@ bool fetchTimezone(){
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","Season Clock/0.2.0 (https://github.com/Tikishark777/Season Clock)");
+  http.addHeader("User-Agent","SeasonClock/0.4.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
   int code=http.GET();bool ok=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
@@ -412,10 +479,10 @@ int wrapped(Adafruit_GFX &t,String message,int y,int sz,int lineHeight,int lines
 struct ArtCanvas {
   Adafruit_GFX &t;
   explicit ArtCanvas(Adafruit_GFX &canvas):t(canvas){}
-  int x(int v){return 120+(v-120)*84/100;}
-  int y(int v){return 66+(v-55)*70/100;}
-  int sx(int v){return max(1,v*84/100);}
-  int sy(int v){return max(1,v*70/100);}
+  int x(int v){return 120+(v-120)*94/100;}
+  int y(int v){return 69+(v-55)*76/100;}
+  int sx(int v){return max(1,v*94/100);}
+  int sy(int v){return max(1,v*76/100);}
   void drawFastHLine(int a,int b,int w,uint16_t c){t.drawFastHLine(x(a),y(b),sx(w),c);}
   void drawFastVLine(int a,int b,int h,uint16_t c){t.drawFastVLine(x(a),y(b),sy(h),c);}
   void drawLine(int a,int b,int c,int d,uint16_t col){t.drawLine(x(a),y(b),x(c),y(d),col);}
@@ -423,6 +490,7 @@ struct ArtCanvas {
   void fillRoundRect(int a,int b,int w,int h,int r,uint16_t col){t.fillRoundRect(x(a),y(b),sx(w),sy(h),max(1,sx(r)),col);}
   void fillTriangle(int a,int b,int c,int d,int e,int f,uint16_t col){t.fillTriangle(x(a),y(b),x(c),y(d),x(e),y(f),col);}
   void fillCircle(int a,int b,int r,uint16_t col){t.fillCircle(x(a),y(b),sx(r),col);}
+  void drawCircle(int a,int b,int r,uint16_t col){t.drawCircle(x(a),y(b),sx(r),col);}
 };
 template <typename Canvas>
 void fillStar(Canvas &t,int cx,int cy,int s,uint16_t c){
@@ -508,10 +576,11 @@ void festiveArt(Adafruit_GFX &screen,uint8_t theme,uint32_t beat,uint8_t stage){
     t.fillTriangle(99,105,105,117,90,117,BLACK);
     t.fillTriangle(140,105,151,117,136,117,BLACK);
     t.fillTriangle(120,120,126,131,114,131,BLACK);
-    if(stage>=1){
-      t.drawLine(95,141,109,147,BLACK);t.drawFastHLine(109,147,22,BLACK);
-      t.drawLine(131,147,145,141,BLACK);
-    }
+    // Visible, toothy carved smile through every stage, including the finale.
+    t.drawLine(95,138,108,147,BLACK);t.drawFastHLine(108,147,25,BLACK);
+    t.drawLine(133,147,145,138,BLACK);
+    t.fillTriangle(108,145,115,145,112,151,GOLD);
+    t.fillTriangle(125,145,132,145,128,151,GOLD);
     if(stage>=2){
       for(int i=0;i<stage+1;i++){
         int x=68+i*31+(beat%3)*3, y=67+(i%2)*12;
@@ -628,6 +697,349 @@ void festiveArt(Adafruit_GFX &screen,uint8_t theme,uint32_t beat,uint8_t stage){
   }
 }
 
+
+// New 0.4 independent scene sketches. Each holiday has context-specific
+// motion; no generic rising squiggles. All coordinates flow through ArtCanvas
+// to keep motion inside the artwork zone of the circular panel.
+void scFlower(ArtCanvas &t,int x,int y,int radius,uint16_t petal,uint16_t core){
+  t.drawFastVLine(x,y+radius,14,0x3465);
+  for(int a=0;a<6;a++){
+    float ang=(float)a*PI/3.0f;
+    t.fillCircle(x+(int)(cosf(ang)*radius),y+(int)(sinf(ang)*radius),max(2,radius/2),petal);
+  }
+  t.fillCircle(x,y,max(2,radius/3),core);
+}
+void scPoppy(ArtCanvas &t,int x,int y,int size){
+  t.drawLine(x,y+size/2,x+2,y+36,0x45C8);
+  t.fillCircle(x-size/3,y-size/3,size/2,0xE228);
+  t.fillCircle(x+size/3,y-size/3,size/2,0xC987);
+  t.fillCircle(x-size/3,y+size/3,size/2,0xD188);
+  t.fillCircle(x+size/3,y+size/3,size/2,0xE249);
+  t.fillCircle(x,y,4,BLACK);
+}
+void scPetals(ArtCanvas &t,uint32_t beat,int count,uint16_t color){
+  for(int i=0;i<count;i++){
+    int x=57+(i*43+(beat*(2+i%3)))%126;
+    int y=60+(i*29+(beat*(3+i%2)))%87;
+    t.fillCircle(x,y,1+(i%3),color);
+  }
+}
+void scFireworks(ArtCanvas &t,uint32_t beat,int bursts,int spread,uint16_t a,uint16_t b){
+  for(int j=0;j<bursts;j++){
+    int x=88+(j%3)*33,y=73+(j/3)*24;
+    int r=5+(int)((beat*3+j*11)%(uint32_t)spread);
+    for(int i=0;i<10;i++){
+      float angle=(float)i*2*PI/10;
+      t.drawLine(x+(int)((r/2)*cosf(angle)),y+(int)((r/2)*sinf(angle)),
+        x+(int)(r*cosf(angle)),y+(int)(r*sinf(angle)),(i%2)?a:b);
+    }
+    t.fillCircle(x,y,2,GOLD);
+  }
+}
+void scCandle(ArtCanvas &t,int x,int y,uint32_t beat){
+  t.fillRoundRect(x-15,y-1,30,48,3,0xDED8);
+  t.fillRect(x-10,y+3,20,39,0xEEFC);
+  t.drawFastVLine(x,y-7,7,0x49A5);
+  int sway=(int)(beat%5)-2;
+  t.fillTriangle(x+sway,y-29,x-7,y-9,x+7,y-9,0xFEA0);
+  t.fillCircle(x+sway,y-12,4,GOLD);
+}
+void scGift(ArtCanvas &t,int x,int y,int w,uint16_t c){
+  t.fillRoundRect(x-w/2,y,w,21,3,c);t.fillRect(x-3,y,6,21,GOLD);
+  t.drawFastHLine(x-w/2,y+9,w,0xF79E);
+  t.fillCircle(x-5,y-3,5,GOLD);t.fillCircle(x+5,y-3,5,GOLD);
+}
+void scMaple(ArtCanvas &t,int x,int y,int r,uint16_t c){
+  t.fillTriangle(x,y-r,x-r,y+2,x+r,y+2,c);
+  t.fillTriangle(x-r,y-2,x-r/2,y+r,x+1,y+r/2,c);
+  t.fillTriangle(x+r,y-2,x+r/2,y+r,x-1,y+r/2,c);
+}
+void sceneArtwork(Adafruit_GFX &screen,int id,const Settings &cfg,uint32_t beat,uint8_t stage){
+  ArtCanvas t(screen);const uint16_t cream=0xFF9B;
+  const bool au=cfg.region==REG_AU;
+  switch(id){
+    case H_CHRISTMAS:case H_CHRISTMASEVE:{
+      if(au){ // Australian summer Christmas: sun, waves and a decorated tree, no falling snow.
+        t.fillCircle(159,78,15,0xFEA0);
+        t.drawFastHLine(62,159,116,0x5B2E);
+        for(int i=0;i<4;i++)t.drawFastHLine(64+i*4,148+i*3,105-i*8,0x5D55);
+        t.fillRect(116,134,8,24,0x9A85);
+        t.fillTriangle(120,72,78,143,162,143,0x26CB);
+        t.fillTriangle(120,91,89,132,151,132,0x37AC);
+        for(int i=0;i<stage*3+2;i++){
+          int x=96+(i*21)%48,y=96+(i*19)%37;
+          t.fillCircle(x,y,2+(stage>=3),i%3==0?GOLD:i%3==1?0xFAEB:WHITE);
+        }
+        if(stage>=2)fillStar(t,120,70,6,GOLD);
+        if(stage>=3){scGift(t,82,137,24,0xA2E3);scGift(t,155,139,23,0xE997);}
+        if(stage==4)scPetals(t,beat,8,0xFDC5);
+      }else festiveArt(screen,0,beat,stage);
+      return;
+    }
+    case H_EASTERMONDAY:{ // Pastel picnic garden instead of Sunday's egg-filled centerpiece.
+      t.drawFastHLine(62,158,116,0x4C66);
+      for(int i=0;i<4+stage*2;i++)scFlower(t,70+(i*28)%103,118+(i%3)*11,5,0xF9DE,WHITE);
+      if(stage>=1){t.fillRoundRect(91,137,59,20,3,0xAC6D);t.drawFastHLine(92,145,57,GOLD);}
+      if(stage>=2){t.fillCircle(105,130,8,0xEDBA);t.fillCircle(121,130,8,0xD9FC);}
+      if(stage>=3)scPetals(t,beat,7+stage*2,0xFBDC);
+      return;
+    }
+    case H_WHITMONDAY:{ // Whit Monday: drifting white petals over actual daisies.
+      t.drawFastHLine(63,154,114,0x444B);
+      for(int i=0;i<4+(int)stage*3;i++){
+        int x=72+(i*23)%94,y=124+(i%3)*8;
+        scFlower(t,x,y,4+(i%2),WHITE,GOLD);
+      }
+      if(stage>=2)scPetals(t,beat,5+stage*4,WHITE);
+      if(stage==4)fillStar(t,149,84,7,0xEF7B);
+      return;
+    }
+    case H_STSTEPHEN:{ // Holly + winter candle; no decorative squiggles.
+      scCandle(t,120,91,beat);
+      for(int i=0;i<3+(int)stage*2;i++){
+        int x=64+(i*27)%112,y=145+(i%2)*5;
+        t.fillTriangle(x,y-8,x-8,y+3,x+8,y+3,0x1DA5);
+        if(stage>=2)t.fillCircle(x+5,y,3,0xD924);
+      }
+      if(stage>=3)scPetals(t,beat,3,0x7CCB);
+      return;
+    }
+    case H_STBRIGID:case H_IMBOLC:{
+      t.drawFastHLine(67,150,110,0x2DCA);
+      for(int i=0;i<4;i++){
+        int ang=i*90;
+        if(ang==0)t.fillRect(116,80,8,30,0xD5CC);
+        else if(ang==90)t.fillRect(123,108,28,8,0xCBAA);
+        else if(ang==180)t.fillRect(116,116,8,27,0xD5CC);
+        else t.fillRect(89,108,27,8,0xCBAA);
+      }
+      if(stage>=1)t.fillRect(106,98,28,27,0xA3E8);
+      if(stage>=2){scFlower(t,79,141,5,WHITE,GOLD);scFlower(t,158,139,5,WHITE,GOLD);}
+      if(stage>=3)scCandle(t,166,95,beat);
+      if(stage>=4)scPetals(t,beat,7,cream);
+      return;
+    }
+    case H_SPRINGEQ:case H_SUMMERSOL:case H_AUTUMNEQ:case H_WINTERSOL:{
+      if(id==H_SPRINGEQ){
+        t.drawFastHLine(65,155,110,0x4D85);t.drawLine(117,151,117,92,0x6A03);
+        t.drawLine(116,110,90,87,0x6A03);t.drawLine(118,106,142,82,0x6A03);
+        for(int i=0;i<5+stage*3;i++){
+          int x=76+(i*31)%88,y=79+(i*17)%45;
+          t.fillCircle(x,y,4,0xF95A);
+        }
+        scPetals(t,beat,3+stage*4,0xFABB);
+      }else if(id==H_SUMMERSOL){
+        int yy=100-stage*5; t.fillCircle(120,yy,22+stage*3,0xFEA0);
+        for(int i=0;i<12;i++){
+          float a=2*PI*i/12;
+          int rr=30+stage*4+(beat%3);
+          t.drawLine(120+(int)(rr*cosf(a)),yy+(int)(rr*sinf(a)),
+            120+(int)((rr+9)*cosf(a)),yy+(int)((rr+9)*sinf(a)),GOLD);
+        }
+        t.drawFastHLine(60,155,120,0x64CB);
+        for(int i=0;i<4+stage*2;i++)scFlower(t,69+(i*17)%103,146,3,0xFE2A,WHITE);
+      }else if(id==H_AUTUMNEQ){
+        t.drawFastVLine(120,106,47,0x8AA1);
+        t.drawLine(120,112,94,96,0x8AA1);t.drawLine(119,113,145,91,0x8AA1);
+        t.drawFastHLine(66,154,108,0x8A61);
+        for(int i=0;i<7+stage*4;i++){
+          int x=70+(i*37+beat*2)%102,y=71+(i*19+beat*3)%77;
+          uint16_t c=stage<2?0x44A4:(i%3==0?0xEB84:i%2?0xFD26:0xC9C2);
+          t.fillTriangle(x,y,x+5,y+6,x-5,y+8,c);
+        }
+      }else{
+        t.fillTriangle(90,90,64,154,115,154,0x2AAB);
+        t.fillTriangle(151,78,117,154,184,154,0x3AAA);
+        scCandle(t,120,106,beat);
+        if(au){
+          // Midyear southern winter can be cool without a snowy landscape.
+          for(int i=0;i<4+stage*2;i++)fillStar(t,69+(i*31)%99,71+(i*21+beat)%69,2,0xDDFB);
+          t.drawFastHLine(65,157,110,0x4D6A);
+        }else{
+          for(int i=0;i<4+stage*3;i++)t.fillCircle(65+(i*31+beat*2)%110,68+(i*21+beat*4)%78,2,WHITE);
+          t.drawFastHLine(65,157,110,WHITE);
+        }
+      }
+      return;
+    }
+    case H_NEWYEAR:{
+      int yy=140-(int)stage*9;
+      t.fillCircle(120,yy,14+(int)stage*3,0xFE8A);
+      t.drawFastHLine(67,156,110,0x4A66);
+      for(int i=0;i<stage*4+3;i++)fillStar(t,68+(i*31+beat)%104,67+(i*19)%68,2,GOLD);
+      if(stage>=3)scFireworks(t,beat,stage-2,20,cream,0xF64D);
+      return;
+    }
+    case H_INDEPENDENCE:case H_CANADADAY:case H_BASTILLE:case H_AUSTRALIADAY:{
+      uint16_t red=0xE987,blue=0x4416;
+      if(id==H_CANADADAY){scMaple(t,120,110,27,red);}
+      else if(id==H_BASTILLE){
+        t.fillTriangle(120,67,105,151,135,151,0x5AEB);
+        for(int i=0;i<4;i++)t.drawFastHLine(108+i*2,107+i*10,24-i*4,cream);
+      }else if(id==H_AUSTRALIADAY){
+        for(int i=0;i<5;i++)fillStar(t,87+(i*19)%66,89+(i*23)%43,4,WHITE);
+      }else{
+        t.fillRect(97,84,45,41,WHITE);
+        for(int i=0;i<5;i++)t.drawFastHLine(97,84+i*8,45,red);
+        t.fillRect(97,84,20,19,blue);
+      }
+      if(stage>=1)scFireworks(t,beat,max(1,(int)stage),14+stage*3,
+        (id==H_CANADADAY?red:cream),(id==H_BASTILLE?blue:0xFBA6));
+      return;
+    }
+    case H_BOXING:{
+      if(au){t.fillCircle(158,83,19,0xFEC0);t.drawFastHLine(60,155,120,0x5CAC);}
+      else{t.fillTriangle(84,101,70,148,100,148,0x2AC5);scPetals(t,beat,3,WHITE);}
+      scGift(t,115,119,42,0xC2C5);
+      if(stage>=1)scGift(t,158,133,26,0x54D7);
+      if(stage>=2)scGift(t,79,136,27,0xA277);
+      if(stage>=3)scPetals(t,beat,6+stage*2,GOLD);
+      return;
+    }
+    case H_BONFIRE:{
+      for(int i=0;i<5;i++)t.drawLine(91+i*9,148,145-i*6,137,0x8A05);
+      if(stage>=1){
+        for(int i=0;i<3+(int)stage*3;i++){
+          int x=92+(i*23+beat*2)%58,y=140-(int)((i*13+beat*4)%54);
+          t.fillTriangle(x,y,x-4,y+14,x+4,y+14,i%2?0xFCC0:0xFBE0);
+        }
+      }
+      if(stage>=3)scFireworks(t,beat,stage-2,16,WHITE,GOLD);
+      return;
+    }
+    case H_MEMORIALUS:case H_VETERANSUS:case H_REMEMBRANCE:case H_ANZAC:
+    case H_ARMISTICEFR:case H_REMEMBRANCESUNDAY:{
+      t.drawFastHLine(68,158,104,0x4DA8);
+      for(int i=0;i<1+(int)stage*2;i++)scPoppy(t,76+(i*25)%89,113+(i%3)*9,9);
+      if(stage>=3)scPetals(t,beat,4,0xD987);
+      return;
+    }
+    case H_LABORUS:{
+      for(int n=0;n<(stage<2?1:2);n++){
+        int x=n?149:101,y=n?123:108,rad=n?14:22;
+        t.drawCircle(x,y,rad,GOLD);t.fillCircle(x,y,5,0xAD42);
+        for(int i=0;i<10;i++){
+          float a=2*PI*i/10.0f+(beat%8)*PI/16;
+          t.fillCircle(x+(int)(rad*cosf(a)),y+(int)(rad*sinf(a)),3,GOLD);
+        }
+      }
+      if(stage>=3)scPetals(t,beat,5,cream);
+      return;
+    }
+    case H_STGEORGE:{
+      t.fillTriangle(120,156,87,92,153,92,0xE6B8);
+      t.fillTriangle(120,146,97,96,143,96,WHITE);
+      t.fillRect(115,96,10,46,0xD98A);t.fillRect(96,111,48,10,0xD98A);
+      if(stage>=2)scPetals(t,beat,2+stage*2,GOLD);
+      return;
+    }
+    case H_STDAVID:{
+      t.drawFastHLine(60,159,120,0x2E85);
+      for(int i=0;i<1+(int)stage*2;i++){
+        int x=81+(i*21)%81,y=117+(i%2)*18;
+        scFlower(t,x,y,10,0xFFE0,0xFBC0);
+      }
+      if(stage>=3)scPetals(t,beat,6,0xFE00);
+      return;
+    }
+    case H_STANDREW:{
+      t.drawFastHLine(65,157,110,0x5A28);
+      for(int i=0;i<1+(int)stage*2;i++){
+        int x=89+(i*29)%67,y=110+(i%2)*12;
+        t.fillCircle(x,y,8,0x82B8);t.fillTriangle(x,y-15,x-7,y,x+7,y,0xA55A);
+        t.drawFastVLine(x,y+7,33,0x4468);
+      }
+      if(stage>=3)scPetals(t,beat,5,0xD5B8);
+      return;
+    }
+    case H_MAYBANK:{
+      t.drawFastHLine(63,155,114,0x5548);
+      for(int i=0;i<3+stage*2;i++)scFlower(t,76+(i*29)%92,116+(i%3)*11,6,0xFEFC,GOLD);
+      scPetals(t,beat,3+stage*2,0xFEFC);
+      return;
+    }
+    case H_JUNEBANK:{
+      t.drawFastHLine(62,155,116,0x4E0B);
+      for(int i=0;i<3+stage*3;i++)scFlower(t,74+(i*21)%93,126+(i%3)*7,4,0xA6DF,WHITE);
+      if(stage>=2){
+        for(int i=0;i<stage;i++){
+          int x=82+(i*31+beat*2)%78,y=84+(i*17+beat)%41;
+          t.fillTriangle(x,y,x-8,y+5,x-2,y+11,0xFCEB);
+          t.fillTriangle(x,y,x+8,y+5,x+2,y+11,0xDFFA);
+        }
+      }
+      return;
+    }
+    case H_AUGBANK:{
+      t.drawFastHLine(65,159,110,0xA3E3);
+      for(int i=0;i<4+stage*3;i++){
+        int x=69+(i*17)%104,y=97+(i%3)*11;
+        t.drawFastVLine(x,y,60,0x9B22);
+        for(int j=0;j<4;j++){
+          t.drawLine(x,y+5+j*9,x-5,y+j*9,GOLD);
+          t.drawLine(x,y+5+j*9,x+5,y+j*9,0xFDC4);
+        }
+      }
+      if(stage>=3)scPetals(t,beat,5,0xEDE7);
+      return;
+    }
+    case H_OCTBANK:{
+      t.drawFastHLine(64,159,112,0x84A3);
+      t.drawLine(72,137,87,117,0x6AAC);t.drawLine(87,117,150,117,0x6AAC);
+      t.drawLine(150,117,167,137,0x6AAC);
+      for(int i=0;i<3+stage*3;i++){
+        int x=69+(i*31+beat*2)%104,y=76+(i*19+beat*3)%69;
+        t.fillTriangle(x,y,x+4,y+8,x-5,y+6,i%2?0xEE44:0xCA20);
+      }
+      return;
+    }
+    case H_LABORFR:{
+      t.drawFastHLine(66,158,110,0x4EAA);
+      for(int k=0;k<1+stage;k++){
+        int x=85+k*14; t.drawLine(x,146,x+11,90,0x3DCA);
+        for(int j=0;j<4;j++){
+          t.fillCircle(x+11+(j%2?6:-6),93+j*13,4,WHITE);
+        }
+      }
+      if(stage>=3)scPetals(t,beat,5,WHITE);
+      return;
+    }
+    case H_MOTHERS:{
+      t.drawFastHLine(63,155,114,0x33A7);
+      for(int i=0;i<1+(int)stage*2;i++){
+        int x=98+(i*19)%54,y=108+(i%2)*11;
+        scFlower(t,x,y,9,0xF2F8,GOLD);
+      }
+      if(stage>=2)scPetals(t,beat,6+stage*2,0xF2F8);
+      return;
+    }
+    case H_FATHERS:{
+      t.drawFastHLine(63,158,114,0x34CC);
+      t.fillTriangle(115,71,103,141,135,141,WHITE);
+      t.fillRect(110,100,20,44,0x9CFB);
+      t.fillTriangle(120,63,105,90,135,90,0xFBE0);
+      if(stage>=1)t.drawLine(120,73,152,88,0xFE18);
+      if(stage>=3){for(int i=0;i<stage*2;i++)t.drawFastHLine(68+(i*27+beat)%99,152+(i%2)*4,14,0xBDFB);}
+      return;
+    }
+    case H_PENTECOST:case H_GOODFRIDAY:{
+      t.drawFastHLine(63,156,114,0x536B);
+      if(stage>=1)scCandle(t,120,104,beat);
+      if(stage>=2)for(int i=0;i<stage*3;i++)scFlower(t,75+(i*31)%90,136+(i%2)*8,3,WHITE,GOLD);
+      if(stage>=3)scPetals(t,beat,stage*2,0xFFE8);
+      return;
+    }
+    default:break;
+  }
+  // The existing vector scene primitives remain for Christmas, Halloween,
+  // Easter, Valentine's, St. Patrick's Day, harvest and personal occasions.
+  if((id==H_CHRISTMAS || id==H_CHRISTMASEVE) && au && stage<3){
+    festiveArt(screen,0,beat,stage);
+  }else{
+    festiveArt(screen,holidayTheme(id),beat,stage);
+  }
+}
+
 void ring(Adafruit_GFX &t,uint16_t outer,uint16_t inner){
   t.drawCircle(120,120,114,outer);t.drawCircle(120,120,109,inner);
 }
@@ -666,6 +1078,20 @@ String dateShort(CalendarDate d){static const char *months[]={"","JAN","FEB","MA
 String displayName(int id,const Settings &c){
   switch(id){
     case H_CHRISTMAS:return "CHRISTMAS";
+    case H_CHRISTMASEVE:return "CHRISTMAS EVE";
+    case H_SPRINGEQ:return "SPRING EQUINOX";
+    case H_SUMMERSOL:return "SUMMER SOLSTICE";
+    case H_AUTUMNEQ:return "AUTUMN EQUINOX";
+    case H_WINTERSOL:return "WINTER SOLSTICE";
+    case H_BASTILLE:return "BASTILLE DAY";
+    case H_LABORFR:return "MAY DAY";
+    case H_ANZAC:return "ANZAC DAY";
+    case H_MEMORIALUS:return "MEMORIAL DAY";
+    case H_VETERANSUS:return "VETERANS DAY";
+    case H_LABORUS:return "LABOR DAY";
+    case H_STDAVID:return "ST DAVID'S";
+    case H_STANDREW:return "ST ANDREW'S";
+    case H_STGEORGE:return "ST GEORGE'S";
     case H_BOXING:return "BOXING DAY";
     case H_STSTEPHEN:return "ST STEPHEN'S";
     case H_NEWYEAR:return "NEW YEAR";
@@ -699,7 +1125,7 @@ String displayName(int id,const Settings &c){
 void viewHoliday(const Settings &c,const HolidayPick &pick,int view,uint32_t beat,
                  CalendarDate today){
   const int id=pick.id;
-  const uint8_t stage=sceneStage(pick.days);
+  const uint8_t stage=c.testStage>=0?(uint8_t)clampI(c.testStage,0,4):sceneStage(pick.days);
   const uint8_t eventTheme=holidayTheme(id);
   const bool seasonal=c.seasonalScenes && c.autoHoliday && pick.days>30;
   const uint8_t visualTheme=seasonal?seasonTheme(today,c.region):eventTheme;
@@ -710,7 +1136,8 @@ void viewHoliday(const Settings &c,const HolidayPick &pick,int view,uint32_t bea
     displayName(id,c);
   const int titleSize=(int)title.length()<=textCapacity(44,2,170)?2:1;
   center(holidayTft,title,44,titleSize,main,170);
-  festiveArt(holidayTft,visualTheme,c.motionEnabled?beat:0,seasonal?0:stage);
+  if(seasonal) festiveArt(holidayTft,visualTheme,c.motionEnabled?beat:0,0);
+  else sceneArtwork(holidayTft,id,c,c.motionEnabled?beat:0,stage);
   if(view==1){ // Large countdown
     if(pick.days==0){center(holidayTft,"TODAY!",158,3,WHITE,174);}
     else{center(holidayTft,String(pick.days),151,4,WHITE,175);
@@ -766,7 +1193,7 @@ void renderRight(const Settings &c,CalendarDate today){
   if(mode==3){viewUpcoming(c,today);return;}
   HolidayPick pick=nextHoliday(today,c,c.autoHoliday?0:1);
   if(pick.id<0){rightFrame(0x6EFB,0x2452);center(holidayTft,"ADD A HOLIDAY",103,2,WHITE);return;}
-  viewHoliday(c,pick,mode,millis()/2000UL,today);
+  viewHoliday(c,pick,mode,millis()/650UL,today);
 }
 void jsonReply(JsonDocument &d,int code=200){String out;serializeJson(d,out);server.send(code,"application/json",out);}
 void bad(const String &s){JsonDocument d;d["error"]=s;jsonReply(d,400);}
@@ -781,12 +1208,13 @@ void getConfig(){
   d["clock24"]=c.clock24;d["seconds"]=c.showSeconds;d["dateFormat"]=c.dateFormat;
   d["region"]=c.region;d["holiday"]=c.holiday;d["autoHoliday"]=c.autoHoliday;
   d["showWorldwide"]=c.showWorldwide;d["seasonalScenes"]=c.seasonalScenes;
-  d["motionEnabled"]=c.motionEnabled;
-  d["view"]=c.view;d["rotateSeconds"]=c.rotateSeconds;
+  d["motionEnabled"]=c.motionEnabled;d["includeObservances"]=c.includeObservances;
+  d["view"]=c.view;d["rotateSeconds"]=c.rotateSeconds;d["testStage"]=c.testStage;
   JsonArray list=d["holidays"].to<JsonArray>();
   for(int i=0;i<TOTAL_HOLIDAYS;i++){
     JsonObject h=list.add<JsonObject>();h["id"]=i;h["name"]=holidayName(i,c);
     h["available"]=eventAvailable(i,c,false);h["regions"]=i<H_COUNT?HOLIDAYS[i].regions:ALL_REGIONS;
+    h["cultural"]=i<H_COUNT?culturalEvent(i):false;h["custom"]=i>=CUSTOM_START;
   }
   JsonArray custom=d["custom"].to<JsonArray>();
   for(int i=0;i<3;i++){JsonObject o=custom.add<JsonObject>();o["name"]=c.custom[i].title;
@@ -831,6 +1259,8 @@ void saveDisplay(){
   c.showWorldwide=server.arg("showWorldwide")=="1";
   c.seasonalScenes=server.arg("seasonalScenes")=="1";
   c.motionEnabled=server.arg("motionEnabled")=="1";
+  c.includeObservances=server.arg("includeObservances")=="1";
+  c.testStage=server.hasArg("testStage")?clampI(server.arg("testStage").toInt(),-1,4):-1;
   c.view=view;c.rotateSeconds=period;c.dateFormat=date;c.tzMode=tzMode;
   c.clock24=server.arg("clock24")=="1";c.showSeconds=server.arg("seconds")=="1";
   for(int i=0;i<3;i++){
@@ -850,7 +1280,7 @@ void saveDisplay(){
   xSemaphoreTake(guard,portMAX_DELAY);
   cfg.region=c.region;cfg.holiday=c.holiday;cfg.autoHoliday=c.autoHoliday;
   cfg.showWorldwide=c.showWorldwide;cfg.seasonalScenes=c.seasonalScenes;
-  cfg.motionEnabled=c.motionEnabled;
+  cfg.motionEnabled=c.motionEnabled;cfg.includeObservances=c.includeObservances;cfg.testStage=c.testStage;
   cfg.view=c.view;cfg.rotateSeconds=c.rotateSeconds;cfg.dateFormat=c.dateFormat;
   cfg.tzMode=c.tzMode;
   cfg.clock24=c.clock24;cfg.showSeconds=c.showSeconds;
@@ -913,9 +1343,9 @@ void loop(){
   }
   int mode=c.view==4?(int)((now/((uint32_t)c.rotateSeconds*1000UL))%4):c.view;
   int32_t dnum=daysFromCivil(today.year,today.month,today.day);
-  // Scene redraw every 2.4 seconds for subtle movement without frame-buffer use.
-  // Text-only views redraw less frequently to avoid unnecessary display flashes.
-  uint32_t minimum=((mode==0||mode==1||mode==2) && c.motionEnabled)?2400UL:30000UL;
+  // Animation frames run about once per 650ms. Direct TFT drawing may still
+  // flicker slightly; the physical display is the final performance check.
+  uint32_t minimum=((mode==0||mode==1||mode==2) && c.motionEnabled)?650UL:30000UL;
   if(refreshHoliday||mode!=previousMode||chosen.id!=previousId||dnum!=previousDate||now-prevRight>=minimum){
     previousMode=mode;previousId=chosen.id;previousDate=dnum;prevRight=now;
     refreshHoliday=false;

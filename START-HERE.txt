@@ -1,4 +1,4 @@
-SEASON CLOCK — START HERE (v0.3.0 PREVIEW)
+SEASON CLOCK — START HERE (v0.4.0 PREVIEW)
 ==========================================
 This is a NEW project identity, with its own future housing and GitHub site.
 
@@ -20,3 +20,10 @@ New name uses fresh saved settings; configure home Wi-Fi/location/timezone.
 
 Do not delete FestiveOrb until Season Clock runs correctly on hardware.
 See README.md for wiring, features and the full instructions.
+
+UPDATE AN EXISTING SEASONCLOCK GITHUB REPOSITORY (WINDOWS):
+Upload the src and web-installer folders, plus README.md and this guide.
+Do not remove or recreate the existing .github/workflows/build.yml.
+Confirm Actions shows a green check BEFORE flashing any ESP32.
+In the dashboard, use Manual holiday mode and Scene stage test to evaluate all five animations.
+Return Scene stage test to Real calendar afterward.
