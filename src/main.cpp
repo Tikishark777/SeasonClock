@@ -1,7 +1,7 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v0.6.0 test build - independent holiday clock by John Christensen (@Tikishark777).
- * Compatible with original SkyOrb dual GC9A01 hardware pinout (GulfCoastMaker).
+ * v0.7.0 test build - independent holiday clock by John Christensen (@Tikishark777).
+ * Display wiring follows the layout used by GulfCoastMaker's SkyOrb.
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
  */
@@ -46,6 +46,9 @@ struct Settings {
   bool autoHoliday=true,clock24=false,showSeconds=false,locationSet=false;
   bool showWorldwide=false,seasonalScenes=true,motionEnabled=true,includeObservances=true;
   int testStage=-1; // -1 = real calendar; 0..4 = visual preview (temporary setting).
+  uint8_t extras=0; // one bit per optional holiday (Lunar New Year ... Eid al-Adha)
+  bool nightOn=false;
+  int nightStart=22*60,nightEnd=7*60,nightLevel=0; // minutes after midnight; 0 dim, 1 very dim, 2 off
   CustomDay custom[3];
 };
 // Latest reading, in Celsius. at = millis() when it arrived.
@@ -75,6 +78,8 @@ enum HolidayId {
   H_SPRINGEQ,H_SUMMERSOL,H_AUTUMNEQ,H_WINTERSOL,
   H_ASCENSION,H_UNITYDE,H_STNICHOLAS,H_WALPURGIS,H_NATIONALSE,H_CONSTNO,
   H_CONSTDK,H_MIDSUMMER,H_LUCIA,H_VICTORIACA,
+  // Optional, switched on one by one. Keep these five together and in this order.
+  H_LUNARNY,H_DIWALI,H_HANUKKAH,H_EIDFITR,H_EIDADHA,
   H_COUNT
 };
 static const HolidayDef HOLIDAYS[H_COUNT]={
@@ -132,15 +137,32 @@ static const HolidayDef HOLIDAYS[H_COUNT]={
   {"Constitution Day - Denmark",4,IN_DK,"Denmark marks Constitution Day on June 5."},
   {"Midsummer",10,IN_NORDIC,"Sweden celebrates on a Friday; Norway and Denmark on June 23."},
   {"St. Lucia",7,IN_SE|IN_NO,"Lucia processions with candles are held on December 13."},
-  {"Victoria Day",4,(1<<REG_CA),"Victoria Day is the last Monday before May 25."}
+  {"Victoria Day",4,(1<<REG_CA),"Victoria Day is the last Monday before May 25."},
+  {"Lunar New Year",4,ALL_REGIONS,"The lunar year begins on a new moon between late January and late February."},
+  {"Diwali",4,ALL_REGIONS,"Diwali is the festival of lights. Local calendars can differ by a day."},
+  {"Hanukkah",8,ALL_REGIONS,"Hanukkah lasts eight nights, beginning at sundown."},
+  {"Eid al-Fitr",5,ALL_REGIONS,"Eid al-Fitr ends Ramadan. The date depends on the sighting of the moon."},
+  {"Eid al-Adha",5,ALL_REGIONS,"Eid al-Adha is the feast of sacrifice. The date depends on the moon."}
 };
 
 static constexpr int CUSTOM_START=H_COUNT, TOTAL_HOLIDAYS=H_COUNT+3;
+bool optionalEvent(int id){return id>=H_LUNARNY&&id<=H_EIDADHA;}
+// These follow lunar calendars, so they are listed rather than calculated (2026-2035),
+// as year*10000+month*100+day. Hanukkah is the evening of the first candle.
+// Eid dates are estimates and can differ by a day or two where you live.
+static const int32_t LUNAR_DATES[5][11]={
+  {20260217,20270206,20280126,20290213,20300203,20310123,20320211,20330131,20340219,20350208},
+  {20261108,20271029,20281017,20291105,20301026,20311114,20321102,20331022,20341110,20351030},
+  {20261204,20271224,20281212,20291201,20301220,20311209,20321127,20331216,20341206,20351225},
+  {20260320,20270309,20280226,20290214,20300204,20310124,20320114,20330102,20331223,20341212,20351201},
+  {20260527,20270516,20280505,20290424,20300413,20310402,20320322,20330311,20340301,20350218}
+};
 
 Adafruit_GC9A01A clockTft(CLK_CS,CLK_DC,CLK_RST);
 Adafruit_GC9A01A holidayTft(HOL_CS,HOL_DC,HOL_RST);
 WebServer server(80);
 static BandCanvas band; // Shared by both screens; only loop() draws.
+static int brightness=100; // percent, lowered by night mode
 // draw() runs once per strip, so it must produce the same picture every time:
 // read the clock, millis() and Wi-Fi state BEFORE calling present().
 template <typename Draw>
@@ -148,6 +170,13 @@ void present(Adafruit_GC9A01A &tft,Draw draw){
   for(int16_t top=0;top<BandCanvas::SIZE;top+=BandCanvas::ROWS){
     band.startBand(top);
     draw(band);
+    if(brightness<100){
+      uint16_t *px=band.pixels();
+      for(int i=0;i<BandCanvas::SIZE*BandCanvas::ROWS;i++){
+        const uint16_t c=px[i];
+        px[i]=(((c>>11)*brightness/100)<<11)|((((c>>5)&63)*brightness/100)<<5)|((c&31)*brightness/100);
+      }
+    }
     tft.drawRGBBitmap(0,top,band.pixels(),BandCanvas::SIZE,BandCanvas::ROWS);
   }
 }
@@ -323,11 +352,20 @@ bool culturalEvent(int id){
 bool eventAvailable(int id,const Settings &c,bool autoMode){
   if(id>=CUSTOM_START&&id<TOTAL_HOLIDAYS)return validCustom(c.custom[id-CUSTOM_START]);
   if(id<0||id>=H_COUNT)return false;
+  if(optionalEvent(id))return (c.extras>>(id-H_LUNARNY))&1;
   if(!c.includeObservances && culturalEvent(id))return false;
   return ((HOLIDAYS[id].regions&(1<<c.region))!=0) || (!autoMode && c.showWorldwide);
 }
 
 CalendarDate nextEventDate(int id,CalendarDate today,const Settings &c){
+  if(optionalEvent(id)){
+    const int32_t from=today.year*10000+today.month*100+today.day;
+    for(int i=0;i<11;i++){
+      const int32_t v=LUNAR_DATES[id-H_LUNARNY][i];
+      if(v>=from)return {(int)(v/10000),(int)(v/100%100),(int)(v%100)};
+    }
+    return {0,0,0}; // past the end of the table
+  }
   CalendarDate event=holidayDate(id,today.year,c);
   if(event.month==0)return event;
   // Feb 29 custom celebrations are shown on Feb 29 in leap years and
@@ -397,6 +435,15 @@ String effectiveZoneLabel(time_t utc,const Settings &c){
   if(strftime(name,sizeof(name),"%Z",&t))return String(name);
   return "LOCAL";
 }
+// The night window may run past midnight, e.g. 22:00 to 07:00.
+int brightnessFor(time_t utc,const Settings &c){
+  if(!c.nightOn||utc<1700000000||c.nightStart==c.nightEnd)return 100;
+  struct tm t;dateTimeLocal(utc,c,t);
+  const int m=t.tm_hour*60+t.tm_min;
+  const bool night=c.nightStart<c.nightEnd?(m>=c.nightStart&&m<c.nightEnd):(m>=c.nightStart||m<c.nightEnd);
+  if(!night)return 100;
+  return c.nightLevel==2?0:c.nightLevel==1?25:50;
+}
 CalendarDate localDate(time_t utc,const Settings &c){
   struct tm t;dateTimeLocal(utc,c,t);
   return {t.tm_year+1900,t.tm_mon+1,t.tm_mday};
@@ -411,6 +458,8 @@ void savePrefs(){
   prefs.putBool("automatic",c.autoHoliday);prefs.putInt("view",c.view);prefs.putInt("period",c.rotateSeconds);
   prefs.putBool("24h",c.clock24);prefs.putBool("seconds",c.showSeconds);prefs.putInt("date",c.dateFormat);
   prefs.putInt("tzmode",c.tzMode);prefs.putInt("tempunit",c.tempUnit);
+  prefs.putInt("extras",c.extras);prefs.putBool("night",c.nightOn);
+  prefs.putInt("nstart",c.nightStart);prefs.putInt("nend",c.nightEnd);prefs.putInt("nlevel",c.nightLevel);
   prefs.putBool("world",c.showWorldwide);prefs.putBool("season",c.seasonalScenes);
   prefs.putBool("motion",c.motionEnabled);prefs.putBool("cultural",c.includeObservances);
   for(int i=0;i<3;i++){
@@ -433,6 +482,10 @@ void loadPrefs(){
   cfg.holiday=clampI(saved,0,TOTAL_HOLIDAYS-1);
   cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,5);
   cfg.tempUnit=clampI(prefs.getInt("tempunit",0),0,2);
+  cfg.extras=prefs.getInt("extras",0)&31;cfg.nightOn=prefs.getBool("night",false);
+  cfg.nightStart=clampI(prefs.getInt("nstart",22*60),0,1439);
+  cfg.nightEnd=clampI(prefs.getInt("nend",7*60),0,1439);
+  cfg.nightLevel=clampI(prefs.getInt("nlevel",0),0,2);
   cfg.rotateSeconds=clampI(prefs.getInt("period",20),10,60);
   cfg.clock24=prefs.getBool("24h",false);cfg.showSeconds=prefs.getBool("seconds",false);
   cfg.dateFormat=clampI(prefs.getInt("date",0),0,2);
@@ -465,7 +518,7 @@ bool fetchWeather(){
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","SeasonClock/0.6.0 (https://github.com/Tikishark777/SeasonClock)");
+  http.addHeader("User-Agent","SeasonClock/0.7.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
   int code=http.GET();bool ok=false,zoneChanged=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
@@ -868,6 +921,47 @@ void sceneArtwork(Adafruit_GFX &screen,int id,const Settings &cfg,uint32_t beat,
   ArtCanvas t(screen);const uint16_t cream=0xFF9B;
   const bool au=cfg.region==REG_AU;
   switch(id){
+    case H_LUNARNY:{ // Red lanterns that sway.
+      for(int i=0;i<3;i++){
+        const int x=82+i*38+(int)((beat+i)%3)-1,y=104+(i==1?8:0),r=i==1?21:15;
+        t.drawLine(82+i*38,66,x,y-r,GOLD);
+        t.fillCircle(x,y,r,0xD800);
+        t.fillRect(x-r/2,y-r-2,r,5,GOLD);t.fillRect(x-r/2,y+r-2,r,5,GOLD);
+        t.drawFastVLine(x,y-r+3,2*r-5,0xFD20);
+        t.drawFastVLine(x,y+r+3,9+(int)((beat+i)%2)*2,GOLD);
+      }
+      scPetals(t,beat,4+stage*2,GOLD);
+      return;
+    }
+    case H_DIWALI:{ // A row of oil lamps.
+      for(int i=0;i<3;i++){
+        const int x=82+i*38,y=136+(i==1?6:0),sway=(int)((beat+i*2)%3)-1;
+        t.fillCircle(x,y,14,0xC3A6);t.fillRect(x-15,y-15,31,15,BLACK);t.fillRect(x-15,y,31,3,0xE5A8);
+        t.fillTriangle(x-6,y-5,x+6,y-5,x+sway*2,y-24-(int)((beat+i)%2)*3,0xFD20);
+        t.fillCircle(x,y-7,4,0xFFE0);
+      }
+      for(int i=0;i<4+stage*2;i++)
+        fillStar(t,68+(i*31)%106,66+(i*17)%38,2+(int)((beat+i)%3==0),i%2?GOLD:0xF9A6);
+      return;
+    }
+    case H_HANUKKAH:{ // Hanukkiah: eight candles and a raised ninth.
+      for(int i=0;i<9;i++){
+        const int x=76+i*11,top=i==4?92:106;
+        t.fillRect(x-2,top,5,138-top,i==4?0xFFFF:0x9DDF);
+        t.fillCircle(x+(int)((beat+i)%3)-1,top-6,3,GOLD);
+      }
+      t.fillRect(74,138,93,5,0xC618);t.fillRect(117,143,7,13,0xC618);t.fillRect(102,154,37,5,0xC618);
+      scPetals(t,beat,3+stage,0x9DDF);
+      return;
+    }
+    case H_EIDFITR:case H_EIDADHA:{ // Crescent, star and twinkling sky.
+      t.fillCircle(114,110,36,id==H_EIDFITR?GOLD:0xEF7D);
+      t.fillCircle(130,101,31,BLACK);
+      fillStar(t,142,100,8+(int)(beat%2),WHITE);
+      for(int i=0;i<5+stage*2;i++)
+        fillStar(t,66+(i*37)%112,64+(i*29)%92,(beat+i)%4==0?3:1,i%2?0x5EA6:GOLD);
+      return;
+    }
     case H_THANKSGIVING:{ // Turkey with a fanned tail.
       const uint16_t tail[5]={0xC1A3,0xE3C0,0xFD20,0xE3C0,0xC1A3};
       for(int i=0;i<5;i++){
@@ -1347,11 +1441,11 @@ void drawClock(Adafruit_GFX &clockTft,const Settings &c,int holidayTheme,
   clockTft.fillScreen(BLACK);
   if(now<1700000000){ring(clockTft,accent,second);center(clockTft,"SYNCING TIME",112,2,WHITE);return;}
   struct tm t;dateTimeLocal(now,c,t);
-  // Sixty tick marks; with seconds on, they light up as the minute passes.
-  for(int i=0;i<60;i++){
+  // Sixty tick marks, only when seconds are on; they light up as the minute passes.
+  for(int i=0;i<60&&c.showSeconds;i++){
     const float a=i*PI/30.0f-PI/2,ca=cosf(a),sa=sinf(a);
     const int inner=i%5==0?107:112;
-    const uint16_t color=(c.showSeconds&&i<=t.tm_sec)?accent:(i%5==0?0x8410:0x39E7);
+    const uint16_t color=i<=t.tm_sec?accent:(i%5==0?0x8410:0x39E7);
     clockTft.drawLine(120+(int)lroundf(inner*ca),120+(int)lroundf(inner*sa),
                       120+(int)lroundf(117*ca),120+(int)lroundf(117*sa),color);
   }
@@ -1402,6 +1496,10 @@ String dayGreeting(int id,const Settings &c){
     return "MERRY CHRISTMAS";
   }
   switch(id){
+    case H_LUNARNY:return "HAPPY NEW YEAR";
+    case H_DIWALI:return "HAPPY DIWALI";
+    case H_HANUKKAH:return "HAPPY HANUKKAH";
+    case H_EIDFITR:case H_EIDADHA:return "EID MUBARAK";
     case H_NEWYEAR:case H_NEWYEARSEVE:return "HAPPY NEW YEAR";
     case H_HALLOWEEN:return "HAPPY HALLOWEEN";
     case H_EASTER:return "HAPPY EASTER";
@@ -1476,6 +1574,11 @@ String displayName(int id,const Settings &c){
     case H_MIDSUMMER:return "MIDSUMMER";
     case H_LUCIA:return "LUCIA";
     case H_VICTORIACA:return "VICTORIA DAY";
+    case H_LUNARNY:return "LUNAR YEAR";
+    case H_DIWALI:return "DIWALI";
+    case H_HANUKKAH:return "HANUKKAH";
+    case H_EIDFITR:return "EID AL-FITR";
+    case H_EIDADHA:return "EID AL-ADHA";
     default:return holidayName(id,c);
   }
 }
@@ -1578,7 +1681,10 @@ void getConfig(){
   d["region"]=c.region;d["holiday"]=c.holiday;d["autoHoliday"]=c.autoHoliday;
   d["showWorldwide"]=c.showWorldwide;d["seasonalScenes"]=c.seasonalScenes;
   d["motionEnabled"]=c.motionEnabled;d["includeObservances"]=c.includeObservances;
-  d["tempUnit"]=c.tempUnit;
+  d["tempUnit"]=c.tempUnit;d["extras"]=c.extras;
+  d["nightOn"]=c.nightOn;d["nightLevel"]=c.nightLevel;
+  auto hhmm=[](int m){char b[16];snprintf(b,sizeof(b),"%02d:%02d",m/60,m%60);return String(b);};
+  d["nightStart"]=hhmm(c.nightStart);d["nightEnd"]=hhmm(c.nightEnd);
   const Weather w=currentWeather();
   if(w.valid){
     JsonObject o=d["weather"].to<JsonObject>();
@@ -1591,6 +1697,7 @@ void getConfig(){
     JsonObject h=list.add<JsonObject>();h["id"]=i;h["name"]=holidayName(i,c);
     h["available"]=eventAvailable(i,c,false);h["regions"]=i<H_COUNT?HOLIDAYS[i].regions:ALL_REGIONS;
     h["cultural"]=i<H_COUNT?culturalEvent(i):false;h["custom"]=i>=CUSTOM_START;
+    if(optionalEvent(i))h["extra"]=1<<(i-H_LUNARNY);
   }
   JsonArray custom=d["custom"].to<JsonArray>();
   for(int i=0;i<3;i++){JsonObject o=custom.add<JsonObject>();o["name"]=c.custom[i].title;
@@ -1639,7 +1746,18 @@ void saveDisplay(){
   c.includeObservances=server.arg("includeObservances")=="1";
   c.testStage=server.hasArg("testStage")?clampI(server.arg("testStage").toInt(),-1,4):-1;
   c.view=view;c.rotateSeconds=period;
-  if(server.hasArg("tempUnit"))c.tempUnit=clampI(server.arg("tempUnit").toInt(),0,2);c.dateFormat=date;c.tzMode=tzMode;
+  if(server.hasArg("tempUnit"))c.tempUnit=clampI(server.arg("tempUnit").toInt(),0,2);
+  if(server.hasArg("extras"))c.extras=server.arg("extras").toInt()&31;
+  if(server.hasArg("nightOn")){
+    c.nightOn=server.arg("nightOn")=="1";
+    c.nightLevel=clampI(server.arg("nightLevel").toInt(),0,2);
+    auto minutes=[](const String &v,int fallback){
+      int h=0,m=0;
+      return sscanf(v.c_str(),"%d:%d",&h,&m)==2&&h>=0&&h<24&&m>=0&&m<60?h*60+m:fallback;
+    };
+    c.nightStart=minutes(server.arg("nightStart"),c.nightStart);
+    c.nightEnd=minutes(server.arg("nightEnd"),c.nightEnd);
+  }c.dateFormat=date;c.tzMode=tzMode;
   c.clock24=server.arg("clock24")=="1";c.showSeconds=server.arg("seconds")=="1";
   for(int i=0;i<3;i++){
     String n=server.arg(String("name")+String(i));n.trim();if(n.length()>24)n.remove(24);
@@ -1661,6 +1779,8 @@ void saveDisplay(){
   cfg.motionEnabled=c.motionEnabled;cfg.includeObservances=c.includeObservances;cfg.testStage=c.testStage;
   cfg.view=c.view;cfg.rotateSeconds=c.rotateSeconds;cfg.dateFormat=c.dateFormat;
   cfg.tzMode=c.tzMode;cfg.tempUnit=c.tempUnit;
+  cfg.extras=c.extras;cfg.nightOn=c.nightOn;cfg.nightLevel=c.nightLevel;
+  cfg.nightStart=c.nightStart;cfg.nightEnd=c.nightEnd;
   cfg.clock24=c.clock24;cfg.showSeconds=c.showSeconds;
   for(int i=0;i<3;i++)cfg.custom[i]=c.custom[i];
   xSemaphoreGive(guard);
@@ -1711,6 +1831,8 @@ void loop(){
   static HolidayPick chosen;static uint32_t prevPick=0;
   if(!prevPick||refreshHoliday||refreshClock||now-prevPick>=1000){prevPick=now;chosen=nextHoliday(today,c,c.autoHoliday?0:1);}
   int theme=chosen.id>=0?holidayTheme(chosen.id):4;
+  const int level=brightnessFor(utc,c);
+  if(level!=brightness){brightness=level;refreshClock=true;refreshHoliday=true;prevClockPoll=0;}
   if(now-prevClockPoll>=1000){
     prevClockPoll=now;
     int64_t minute=utc>1700000000?(int64_t)utc/60:-1;
