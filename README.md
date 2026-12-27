@@ -1,112 +1,145 @@
-# Season Clock — Evolving Holiday & Celebration Display
+# Season Clock
 
-**Version 0.6.0 test build — original independent project branding by John Christensen (@Tikishark777).**
+A two-screen desk clock that counts down to the holidays. The left screen shows the time, date and current temperature. The right screen shows an animated scene for whatever is coming up next, along with the number of days to go.
 
-**Season Clock** combines an international clock on the left 1.28-inch round GC9A01 screen with an elegant living seasonal scene on the right. Designed for a 30-pin ESP-WROOM-32 and two 240 × 240 displays. It shares the proven display wiring of SkyOrb, but is a separate firmware and future original housing project.
+It runs on an ESP32 with two round 1.28 inch displays, and you set it up from your phone. There is no app to install and no account to create.
 
-**Project website (after the first GitHub build):** https://tikishark777.github.io/SeasonClock/  
-**Source:** https://github.com/Tikishark777/SeasonClock  
-**Scene storyboard (after deployment):** https://tikishark777.github.io/SeasonClock/scene-preview.html  
-**Status:** Test source. GitHub build and actual-screen verification are still needed; do not list as stable v1.0 yet.
+I made it for my own desk, and I'm sharing it so anyone who likes it can build one. A 3D printed housing is in progress and will be on MakerWorld later.
 
-## What makes this different
+## What it does
 
-### A scene that changes as the day approaches
+**Left screen**
 
-Season Clock uses **five calendar stages** and no huge downloaded photo files:
+- 12 or 24 hour time, with the day and date
+- Current temperature and a weather icon
+- An optional ring that counts the seconds
 
-| Time until the celebration | What happens |
-| --- | --- |
-| More than 30 days | The current season may appear as the backdrop; holiday-specific decorations begin closer to the date. |
-| 30–8 days | Decorations and gentle animated elements begin appearing. |
-| 7–2 days | Additional lights, ornaments, stars, flowers or other themed details appear. |
-| 1 day | The eve: additional details, such as wrapped gifts. |
-| Celebration day | Full decorative scene and a large, legible greeting. |
+**Right screen**, which can stay on one view or rotate through them
 
-Christmas has a growing set of warm tree lights, a star, snowflakes and presents; Halloween gains bats and glowing details; Easter gains more eggs and flowers; Valentine's Day fills with hearts; St. Patrick's Day, New Year's and custom celebrations also evolve. When the next event is distant, optional **spring, summer, autumn or winter scenery** appears, with southern-hemisphere handling for Australia. The ESP32 generates lightweight vector artwork, not streamed video. Scene-specific accents redraw approximately every 650 milliseconds in the animated views; the screen may show some redraw flicker on physical hardware. The HTML browser storyboard is more detailed than the hardware drawings, and is not an exact device emulator.
+- An animated holiday scene with a countdown
+- A large countdown
+- A greeting
+- The next two occasions
+- Weather: conditions, feels like, high and low, chance of rain, sunrise and sunset
 
-### Calendar and regions
+Scenes add more detail as the day gets closer, and the outer ring fills up over the last 30 days. When the next holiday is more than a month away, you can have it show the current season instead.
 
-- Nine countries: United States, United Kingdom, Ireland, Canada, Australia, Germany, Sweden, Norway and Denmark.
-- Local weather from Open-Meteo, updated every 15 minutes.
-- Automatic mode selects the next relevant regional occasion plus any saved personal occasion.
-- Manual mode normally lists holidays relevant to the selected region. Enable **Show worldwide holidays** to select international celebrations such as U.S. Independence Day from Ireland.
-- Irish dates include St. Patrick's Day, St. Brigid's Day, May/June/August/October bank holidays, Easter-related dates and St. Stephen's Day.
-- Includes optional cultural/religious observances (a dashboard switch), Boxing Day, and Whit Monday. Whit Monday is *not* today's Republic of Ireland June bank holiday; they appear separately.
-- Three customizable annual dates for birthdays/anniversaries, with leap-day events recurring in leap years only.
-- Western Easter is calculated each year. **This is a decorative event calendar, not an authoritative statutory public-holiday schedule.** Observed/substitute public holidays, Orthodox Easter and every local jurisdiction's special rules are not modeled.
+**Also**
 
-### Dual displays
+- Nine countries, with their own holidays
+- Three personal dates for birthdays or anniversaries
+- Night mode that dims or blanks both screens between times you choose
+- Automatic time zone from your location, or pick one yourself
 
-**Left:** 12/24-hour international clock; optional seconds; US/international/ISO dates. Automatic location-based time-zone lookup uses Open-Meteo. Manual time zones are available as an offline fallback and include daylight-saving rules where appropriate. The calendar region and time-zone selection are independent.
+## Holidays
 
-**Right:** (1) living scene and countdown; (2) large countdown; (3) greeting; (4) next two occasions. Rotate among these every 10/15/20/30/45/60 seconds, or hold one view. Longer trivia/facts are placed on the phone dashboard instead of being reduced to illegibly small text on the circular screen. Text layouts account for the circular clipping boundary.
+Choose your country on the settings page: United States, United Kingdom, Ireland, Canada, Australia, Germany, Sweden, Norway or Denmark.
 
-## Hardware — unchanged display pinout
+These can be added in any country by ticking them:
 
-| GC9A01 signal | Left clock | Right seasonal scene |
+- Lunar New Year
+- Diwali
+- Hanukkah
+- Eid al-Fitr
+- Eid al-Adha
+
+Their dates follow lunar calendars, so they are stored as a list that runs through 2035. Eid depends on the sighting of the moon and can differ by a day or two from the date shown. Diwali can differ by a day between regions. Hanukkah counts down to the first candle.
+
+This is a decorative calendar, not an official one. It does not work out substitute days off.
+
+## Parts
+
+- ESP32 development board (ESP-WROOM-32, 30 pin)
+- Two GC9A01 round displays, 240 x 240, 1.28 inch, 7 pin
+- Jumper wires or soldered leads
+- A USB cable that carries data, not just power
+
+## Wiring
+
+Both screens share the clock and data lines. Each has its own reset, DC and CS pin.
+
+| Display pin | Left screen (clock) | Right screen (holidays) |
 | --- | --- | --- |
+| VCC | 3.3V | 3.3V |
 | GND | GND | GND |
-| VCC | **3.3V** | **3.3V** |
-| SCL / CLK | GPIO 18 | GPIO 18 |
-| SDA / MOSI | GPIO 23 | GPIO 23 |
-| RST / RES | GPIO 21 | GPIO 4 |
+| SCL | GPIO 18 | GPIO 18 |
+| SDA | GPIO 23 | GPIO 23 |
+| RES | GPIO 21 | GPIO 4 |
 | DC | GPIO 17 | GPIO 2 |
 | CS | GPIO 16 | GPIO 5 |
 
-Use compatible 7-pin 1.28-inch GC9A01 round modules and a 30-pin ESP-WROOM-32 development board. Observe voltage requirements. An **original printable housing is being developed separately** and is *not* included in this source package. No claim is made to any other designer's enclosure.
+## Installing
 
-## First-time Wi-Fi setup
+You don't need to install any programming tools.
 
-1. After the GitHub build succeeds, use desktop Chrome/Edge to flash the test ESP32 from `https://tikishark777.github.io/SeasonClock/` with a **USB data cable**. Do not overwrite your working SkyOrb/TideLantern hardware unless intentionally repurposing it.
-2. From a phone connect to **`SeasonClock-Setup`**, password **`Season2027!`** (case sensitive).
-3. Open **`http://192.168.4.1/`**. Enter the SSID of a 2.4 GHz home network and its password. A failed network scan does not prevent manual SSID entry.
-4. Return the phone to the home Wi-Fi and open the local IP briefly displayed on Season Clock's left dial, `http://<device-IP>/`.
-5. In the phone dashboard, search for a city or manually enter coordinates, and press **Save location**. City search runs through the phone browser (Internet required). Automatic time-zone lookup occurs after location and Internet connection are established.
-6. If the clock stays on UTC, select a **manual time-zone preset** under the left-clock settings, and press **Apply all holiday & clock settings**.
-7. Select the regional calendar, Automatic or Manual mode, optional Show worldwide holidays, Living scene view/rotation, animation, and custom occasions. Press **Apply all holiday & clock settings** to persist. For a live hardware preview, choose Manual mode, select a holiday, set **Scene stage test** to any of the five stages, and Apply; return it to **Real calendar** after evaluating.
+1. Plug the ESP32 into your computer.
+2. Open https://tikishark777.github.io/SeasonClock/ in Chrome or Edge on a desktop computer.
+3. Click the install button and pick the serial port for your board.
 
-**New product identity:** Preferences use a new `seasonclock` namespace. If you flash over FestiveOrb, plan to enter Wi-Fi, location and preferences again. Flashing may erase other settings depending on the installation option.
+Installing this way can erase the saved settings, so be ready to enter them again.
 
-## Upload this repository to GitHub (Windows PC)
+## First setup
 
-1. Create a **public, empty repository named `SeasonClock`** at https://github.com/new under `Tikishark777`. Leave README/.gitignore/license unchecked; these are included.
-2. Unzip the package in Windows Explorer, open the extracted directory, and select the **contents**: `src`, `web-installer`, `scripts`, `.github`, plus root files. On Windows 11, enable **View → Show → Hidden items** if `.github` is not visible.
-3. On the empty GitHub repository click **uploading an existing file** (or **Add file → Upload files**). Drag the contents, **not the ZIP**, and commit to `main`.
-4. On the Code page, verify `.github/workflows/build.yml` exists. If missing, use **Add file → Create new file**, enter `.github/workflows/build.yml`, and paste from the `COPY-WORKFLOW.txt` bundled at the root of this repository. Commit it.
-5. Open **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-6. Open **Actions**. A green checkmark on `Build Season Clock firmware and web installer` indicates the firmware compiled and Pages deployed. A red X means read the error log before flashing.
-7. Once green, open https://tikishark777.github.io/SeasonClock/ and confirm the Install button. Use only a separate test ESP32 until you've checked the screens.
+1. On your phone, join the Wi-Fi network **SeasonClock-Setup**. The password is **Season2027!**
+2. Open http://192.168.4.1/ in the browser.
+3. Under **Wi-Fi**, choose your home network and enter its password. It has to be a 2.4 GHz network.
+4. Put your phone back on your home Wi-Fi. Open the address shown at the bottom of the left screen. It appears for the first 30 seconds after power up, and stays there until a location is set, so unplug the clock and plug it back in if you missed it.
+5. Under **Clock**, search for your city. This sets the time zone and the weather.
+6. Under **Holidays**, pick your country, then press **Save**.
 
-**Do not delete the previous FestiveOrb GitHub repository yet.** Keep the old green-build project as a recovery source until you've verified Season Clock's actual clock and display behavior.
+## Settings
 
-## Source layout
+| Tab | What's there |
+| --- | --- |
+| Home | What's next, the weather, and the clock's address |
+| Holidays | Country, automatic or a single holiday, extra holidays, personal dates |
+| Screens | Right screen view and rotation speed, animation, night mode |
+| Clock | Location, time zone, time and date format, temperature units, seconds ring |
+| Wi-Fi | Home network |
 
-- `src/main.cpp` — regional calendar, 5-stage scenes, display rendering, Wi-Fi, time, web endpoints.
-- `src/web_ui.h` — local phone-based setup dashboard and holiday settings.
-- `web-installer/index.html` — public installation/build website.
-- `web-installer/manifest.json` — version and ESP32 firmware offsets.
-- `.github/workflows/build.yml` — automatic PlatformIO build and GitHub Pages deploy.
-- `scripts/prepare_installer.py` — collects the four ESP32 `.bin` files for ESP Web Tools.
-- `COPY-WORKFLOW.txt` — browser-friendly backup of the GitHub Actions workflow if hidden-folder uploading fails.
-- `web-installer/scene-preview.html` — browser-based interactive five-stage scene storyboard.
-- `TESTING_STATUS.txt` — exactly what was and was not verified before packaging.
+To see how a scene looks without waiting for the date, open **Screens**, then **Preview a scene stage**. Set it back to off when you're done.
 
-## Verification and credits
+## Troubleshooting
 
-The firmware source and UI are supplied as a **preview**, not a proven stable build. Date calculations, source checks, and dashboard syntax can be tested here; a real PlatformIO build is carried out by GitHub Actions. Hardware alignment, performance and display appearance require an ESP32/GC9A01 test unit.
+**The time shows UTC.** Set your city on the Clock tab, or choose a time zone by hand.
 
-**Created and maintained by John Christensen (`@Tikishark777`).** Hardware pin compatibility builds on the original SkyOrb dual-screen concept by **GulfCoastMaker**. This software does not include or confer a license to third-party printed enclosures. Data sources: Open-Meteo (optional location/timezone), standard NTP for time synchronization. Holiday dates are generated locally. MIT license applies to this repository's original code; provider rules/other projects remain separate.
+**Weather says waiting.** Check that a location is set and the clock is on Wi-Fi. It updates every 15 minutes.
 
-## What's new in 0.4.0
+**I can't reach the settings page.** Make sure your phone is on the same network as the clock. If the clock can't reach your Wi-Fi, it starts SeasonClock-Setup again.
 
-- Six concrete country presets: US, UK, Ireland, Canada, Australia and France; **France replaces the earlier generic-Europe placeholder**. Germany and Nordic countries are planned later; they are not implemented here.
-- Expanded local and observance holidays: Christmas Eve, U.S. Memorial and Labor Days, UK/England/Wales/Scotland occasions, Australia ANZAC Day, French Bastille Day/May 1/Armistice, Pentecost, Imbolc and **all four** equinoxes/solstices.
-- Separate Whit Monday white flower/petal scene, St. Stephen's candle/holly, national-day symbols, seasonal milestone scenes, Irish countryside/bank-holiday variants, and a visible Halloween pumpkin smile.
-- More pronounced frames (about 650 ms between scene refreshes), plus a **scene stage test** dropdown on the phone dashboard so a hardware owner can test all five stages without changing the date.
-- Holiday selections are country-filtered, optional observances are switchable, and worldwide choices remain an opt-in for manual selection.
-- The browser preview includes the approved v0.5 living-scene storyboard. **It is not pixel-identical to the embedded drawings**; judge the ESP32 output on the actual display before stable release.
+**A screen stays blank.** Check that screen's RES, DC and CS wires against the table, and that both screens have 3.3V and ground.
 
-**Accuracy limits:** Astronomical equinox/solstice days use approximate Northern/Southern Hemisphere calendar dates. Public holiday substitution laws and regional exceptions (including within the UK, Canada, Australia, and France) are not exhaustively modeled. This is a decorative calendar, not a legal holiday schedule. Some cultural dates vary by community and place.
+## Building it yourself
 
-**No firmware has been flashed or pushed by this package.** Compile through GitHub Actions; then test on a spare ESP32 before repurposing a working clock.
+The project uses PlatformIO.
+
+```
+pio run               # build
+pio run -t upload     # flash over USB
+pio device monitor    # serial log at 115200
+```
+
+If you fork the repository, GitHub Actions will build the firmware and publish your own installer page. Set **Settings > Pages > Source** to **GitHub Actions**.
+
+| File | Contents |
+| --- | --- |
+| `src/main.cpp` | Calendar, drawing, Wi-Fi, weather and settings |
+| `src/web_ui.h` | The settings page |
+| `src/band_canvas.h` | Draws each screen in strips so it doesn't flicker |
+| `web-installer/` | The install website |
+
+## Good to know
+
+The setup network password is the same on every clock and is published here, and the settings page has no login. Use it on a home network you trust.
+
+## Credits
+
+Made by John Christensen ([@Tikishark777](https://github.com/Tikishark777)).
+
+The display wiring follows the layout used in [SkyOrb](https://github.com/GulfCoastMaker/SkyOrb) by GulfCoastMaker.
+
+Weather, time zone and city search come from [Open-Meteo](https://open-meteo.com/), which is free for non-commercial use.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
