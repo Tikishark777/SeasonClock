@@ -57,17 +57,31 @@ This is a decorative calendar, not an official one. It does not work out substit
 
 ## Wiring
 
-Both screens share the clock and data lines. Each has its own reset, DC and CS pin.
+Both displays share the same SCL and SDA pins. Each display has its own RES, DC, and CS pins.
 
-| Display pin | Left screen (clock) | Right screen (holidays) |
-| --- | --- | --- |
-| VCC | 3.3V | 3.3V |
-| GND | GND | GND |
-| SCL | GPIO 18 | GPIO 18 |
-| SDA | GPIO 23 | GPIO 23 |
-| RES | GPIO 21 | GPIO 4 |
-| DC | GPIO 17 | GPIO 2 |
-| CS | GPIO 16 | GPIO 5 |
+**Clock display (left)**
+
+| Display pin | ESP32 pin |
+| --- | --- |
+| GND | GND |
+| VCC | 3.3V |
+| SCL | GPIO 18 (D18) |
+| SDA | GPIO 23 (D23) |
+| RES | GPIO 21 (D21) |
+| DC | GPIO 17 (TX2) |
+| CS | GPIO 16 (RX2) |
+
+**Holiday display (right)**
+
+| Display pin | ESP32 pin |
+| --- | --- |
+| GND | GND |
+| VCC | 3.3V |
+| SCL | GPIO 18 (D18, shared) |
+| SDA | GPIO 23 (D23, shared) |
+| RES | GPIO 4 (D4) |
+| DC | GPIO 2 (D2) |
+| CS | GPIO 5 (D5) |
 
 ## Installing
 
