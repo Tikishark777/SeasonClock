@@ -1,6 +1,6 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v0.7.0 test build - independent holiday clock by John Christensen (@Tikishark777).
+ * v0.8.0 test build - independent holiday clock by John Christensen (@Tikishark777).
  * Display wiring follows the layout used by GulfCoastMaker's SkyOrb.
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
@@ -46,6 +46,7 @@ struct Settings {
   bool autoHoliday=true,clock24=false,showSeconds=false,locationSet=false;
   bool showWorldwide=false,seasonalScenes=true,motionEnabled=true,includeObservances=true;
   int testStage=-1; // -1 = real calendar; 0..4 = visual preview (temporary setting).
+  uint8_t rotation=31; // views in the rotation, one bit each, in ROTATION_VIEWS order
   uint8_t extras=0; // one bit per optional holiday (Lunar New Year ... Eid al-Adha)
   bool nightOn=false;
   int nightStart=22*60,nightEnd=7*60,nightLevel=0; // minutes after midnight; 0 dim, 1 very dim, 2 off
@@ -458,7 +459,7 @@ void savePrefs(){
   prefs.putBool("automatic",c.autoHoliday);prefs.putInt("view",c.view);prefs.putInt("period",c.rotateSeconds);
   prefs.putBool("24h",c.clock24);prefs.putBool("seconds",c.showSeconds);prefs.putInt("date",c.dateFormat);
   prefs.putInt("tzmode",c.tzMode);prefs.putInt("tempunit",c.tempUnit);
-  prefs.putInt("extras",c.extras);prefs.putBool("night",c.nightOn);
+  prefs.putInt("rotation",c.rotation);prefs.putInt("extras",c.extras);prefs.putBool("night",c.nightOn);
   prefs.putInt("nstart",c.nightStart);prefs.putInt("nend",c.nightEnd);prefs.putInt("nlevel",c.nightLevel);
   prefs.putBool("world",c.showWorldwide);prefs.putBool("season",c.seasonalScenes);
   prefs.putBool("motion",c.motionEnabled);prefs.putBool("cultural",c.includeObservances);
@@ -482,6 +483,8 @@ void loadPrefs(){
   cfg.holiday=clampI(saved,0,TOTAL_HOLIDAYS-1);
   cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,5);
   cfg.tempUnit=clampI(prefs.getInt("tempunit",0),0,2);
+  cfg.rotation=prefs.getInt("rotation",31)&31;
+  if(!cfg.rotation)cfg.rotation=31;
   cfg.extras=prefs.getInt("extras",0)&31;cfg.nightOn=prefs.getBool("night",false);
   cfg.nightStart=clampI(prefs.getInt("nstart",22*60),0,1439);
   cfg.nightEnd=clampI(prefs.getInt("nend",7*60),0,1439);
@@ -518,7 +521,7 @@ bool fetchWeather(){
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","SeasonClock/0.7.0 (https://github.com/Tikishark777/SeasonClock)");
+  http.addHeader("User-Agent","SeasonClock/0.8.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
   int code=http.GET();bool ok=false,zoneChanged=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
@@ -1644,12 +1647,16 @@ void viewUpcoming(Adafruit_GFX &holidayTft,const Settings &c,CalendarDate today)
   }
 }
 // 0 scene, 1 countdown, 2 greeting, 3 up next, 4 rotate, 5 weather.
-// Rotation includes weather only once there is something to show.
+// Rotation shows the views the owner ticked, skipping weather until there is some.
+static const uint8_t ROTATION_VIEWS[5]={0,1,2,3,5};
 int activeView(const Settings &c,uint32_t now){
   if(c.view!=4)return c.view;
-  const int count=currentWeather().valid?5:4;
-  const int slot=(now/((uint32_t)c.rotateSeconds*1000UL))%count;
-  return slot==4?5:slot;
+  const bool haveWeather=currentWeather().valid;
+  int list[5],count=0;
+  for(int i=0;i<5;i++)
+    if((c.rotation>>i&1)&&(ROTATION_VIEWS[i]!=5||haveWeather))list[count++]=ROTATION_VIEWS[i];
+  if(!count)return c.rotation==16?5:0; // weather alone, still waiting
+  return list[(now/((uint32_t)c.rotateSeconds*1000UL))%count];
 }
 void renderRight(const Settings &c,CalendarDate today){
   const int mode=activeView(c,millis());
@@ -1681,7 +1688,7 @@ void getConfig(){
   d["region"]=c.region;d["holiday"]=c.holiday;d["autoHoliday"]=c.autoHoliday;
   d["showWorldwide"]=c.showWorldwide;d["seasonalScenes"]=c.seasonalScenes;
   d["motionEnabled"]=c.motionEnabled;d["includeObservances"]=c.includeObservances;
-  d["tempUnit"]=c.tempUnit;d["extras"]=c.extras;
+  d["tempUnit"]=c.tempUnit;d["extras"]=c.extras;d["rotation"]=c.rotation;
   d["nightOn"]=c.nightOn;d["nightLevel"]=c.nightLevel;
   auto hhmm=[](int m){char b[16];snprintf(b,sizeof(b),"%02d:%02d",m/60,m%60);return String(b);};
   d["nightStart"]=hhmm(c.nightStart);d["nightEnd"]=hhmm(c.nightEnd);
@@ -1748,6 +1755,13 @@ void saveDisplay(){
   c.view=view;c.rotateSeconds=period;
   if(server.hasArg("tempUnit"))c.tempUnit=clampI(server.arg("tempUnit").toInt(),0,2);
   if(server.hasArg("extras"))c.extras=server.arg("extras").toInt()&31;
+  if(server.hasArg("rotation")){
+    c.rotation=server.arg("rotation").toInt()&31;
+    if(!c.rotation){
+      if(view==4){bad("Tick at least one view to rotate");return;}
+      c.rotation=31;
+    }
+  }
   if(server.hasArg("nightOn")){
     c.nightOn=server.arg("nightOn")=="1";
     c.nightLevel=clampI(server.arg("nightLevel").toInt(),0,2);
@@ -1779,7 +1793,7 @@ void saveDisplay(){
   cfg.motionEnabled=c.motionEnabled;cfg.includeObservances=c.includeObservances;cfg.testStage=c.testStage;
   cfg.view=c.view;cfg.rotateSeconds=c.rotateSeconds;cfg.dateFormat=c.dateFormat;
   cfg.tzMode=c.tzMode;cfg.tempUnit=c.tempUnit;
-  cfg.extras=c.extras;cfg.nightOn=c.nightOn;cfg.nightLevel=c.nightLevel;
+  cfg.rotation=c.rotation;cfg.extras=c.extras;cfg.nightOn=c.nightOn;cfg.nightLevel=c.nightLevel;
   cfg.nightStart=c.nightStart;cfg.nightEnd=c.nightEnd;
   cfg.clock24=c.clock24;cfg.showSeconds=c.showSeconds;
   for(int i=0;i<3;i++)cfg.custom[i]=c.custom[i];
