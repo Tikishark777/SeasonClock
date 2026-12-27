@@ -14,7 +14,7 @@ I made it for my own desk, and I'm sharing it so anyone who likes it can build o
 - Current temperature and a weather icon
 - An optional ring that counts the seconds
 
-**Right screen**, which can stay on one view or rotate through them
+**Right screen**, which can stay on one view or rotate through the ones you tick
 
 - An animated holiday scene with a countdown
 - A large countdown
@@ -93,7 +93,7 @@ Installing this way can erase the saved settings, so be ready to enter them agai
 | --- | --- |
 | Home | What's next, the weather, and the clock's address |
 | Holidays | Country, automatic or a single holiday, extra holidays, personal dates |
-| Screens | Right screen view and rotation speed, animation, night mode |
+| Screens | Right screen view, which views rotate and how fast, animation, night mode |
 | Clock | Location, time zone, time and date format, temperature units, seconds ring |
 | Wi-Fi | Home network |
 
