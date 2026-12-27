@@ -1,6 +1,6 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v0.8.0 test build - independent holiday clock by John Christensen (@Tikishark777).
+ * v0.9.0 test build - independent holiday clock by John Christensen (@Tikishark777).
  * Display wiring follows the layout used by GulfCoastMaker's SkyOrb.
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
@@ -162,6 +162,8 @@ static const int32_t LUNAR_DATES[5][11]={
 Adafruit_GC9A01A clockTft(CLK_CS,CLK_DC,CLK_RST);
 Adafruit_GC9A01A holidayTft(HOL_CS,HOL_DC,HOL_RST);
 WebServer server(80);
+static String apPassword;    // setup network, unique to each clock
+static String pagePassword;  // optional, for the settings page
 static BandCanvas band; // Shared by both screens; only loop() draws.
 static int brightness=100; // percent, lowered by night mode
 // draw() runs once per strip, so it must produce the same picture every time:
@@ -483,6 +485,7 @@ void loadPrefs(){
   cfg.holiday=clampI(saved,0,TOTAL_HOLIDAYS-1);
   cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,5);
   cfg.tempUnit=clampI(prefs.getInt("tempunit",0),0,2);
+  apPassword=prefs.getString("appass","");pagePassword=prefs.getString("webpass","");
   cfg.rotation=prefs.getInt("rotation",31)&31;
   if(!cfg.rotation)cfg.rotation=31;
   cfg.extras=prefs.getInt("extras",0)&31;cfg.nightOn=prefs.getBool("night",false);
@@ -506,8 +509,16 @@ void loadPrefs(){
 void startAP(){
   if(apActive)return;
   WiFi.mode(WIFI_AP_STA);
-  if(WiFi.softAP("SeasonClock-Setup","Season2027!")){
-    apActive=true;apStart=millis();Serial.println("[Setup] SeasonClock-Setup / http://192.168.4.1/");
+  // Made once, after the radio is on so the random numbers are truly random.
+  if(apPassword.length()<8){
+    static const char LETTERS[]="abcdefghjkmnpqrstuvwxyz23456789"; // no look-alikes
+    apPassword="";
+    for(int i=0;i<8;i++)apPassword+=LETTERS[esp_random()%(sizeof(LETTERS)-1)];
+    prefs.putString("appass",apPassword);
+  }
+  if(WiFi.softAP("SeasonClock-Setup",apPassword.c_str())){
+    apActive=true;apStart=millis();
+    Serial.printf("[Setup] SeasonClock-Setup / password %s / http://192.168.4.1/\n",apPassword.c_str());
   }
 }
 void connectHome(){Settings c=snapshot();if(!c.ssid.length())return;
@@ -521,7 +532,7 @@ bool fetchWeather(){
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","SeasonClock/0.8.0 (https://github.com/Tikishark777/SeasonClock)");
+  http.addHeader("User-Agent","SeasonClock/0.9.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
   int code=http.GET();bool ok=false,zoneChanged=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
@@ -1587,7 +1598,7 @@ String displayName(int id,const Settings &c){
 }
 // The circular display can only hold a short, prominent message. Detailed facts
 // live on the phone dashboard rather than in 1-pixel-tiny on-device pages.
-void viewHoliday(Adafruit_GFX &holidayTft,const Settings &c,const HolidayPick &pick,int view,uint32_t beat,
+void viewHoliday(Adafruit_GFX &holidayTft,const Settings &c,const HolidayPick &pick,uint32_t beat,
                  CalendarDate today){
   const int id=pick.id;
   const uint8_t stage=c.testStage>=0?(uint8_t)clampI(c.testStage,0,4):sceneStage(pick.days);
@@ -1604,14 +1615,8 @@ void viewHoliday(Adafruit_GFX &holidayTft,const Settings &c,const HolidayPick &p
   // Long names drop to the small size, a little lower where the dial is wider.
   center(holidayTft,title,textWidth(holidayTft,title,2)<=safeTextWidth(40,CAPS[1])?40:50,2,main);
   const String unit=pick.days==1?"DAY":"DAYS";
-  if(view==1){ // Large countdown
-    if(pick.days==0)center(holidayTft,"TODAY!",162,3,WHITE);
-    else{center(holidayTft,String(pick.days),153,4,WHITE);center(holidayTft,unit,195,1,main);}
-  }else if(pick.days==0){
+  if(pick.days==0){
     wrapped(holidayTft,dayGreeting(id,c),159,2,24,WHITE);
-  }else if(view==2){
-    center(holidayTft,"COMING SOON",158,1,WHITE);
-    center(holidayTft,String(pick.days)+" "+unit,182,2,main);
   }else if(seasonal){
     center(holidayTft,displayName(id,c),158,1,WHITE);
     center(holidayTft,"IN "+String(pick.days)+" "+unit,182,2,main);
@@ -1646,7 +1651,7 @@ void viewUpcoming(Adafruit_GFX &holidayTft,const Settings &c,CalendarDate today)
     if(row==0)holidayTft.drawFastHLine(72,124,96,0x4208);
   }
 }
-// 0 scene, 1 countdown, 2 greeting, 3 up next, 4 rotate, 5 weather.
+// 0 scene, 1 sun and moon, 2 year wheel, 3 up next, 4 rotate, 5 weather.
 // Rotation shows the views the owner ticked, skipping weather until there is some.
 static const uint8_t ROTATION_VIEWS[5]={0,1,2,3,5};
 int activeView(const Settings &c,uint32_t now){
@@ -1658,8 +1663,175 @@ int activeView(const Settings &c,uint32_t now){
   if(!count)return c.rotation==16?5:0; // weather alone, still waiting
   return list[(now/((uint32_t)c.rotateSeconds*1000UL))%count];
 }
+// ---- Sun and Moon ----
+// Height of the sun above the horizon in degrees (standard low-precision formula).
+double sunAltitude(time_t utc,double lat,double lon){
+  const double D=M_PI/180.0,n=utc/86400.0-10957.5; // days since noon, 1 Jan 2000
+  const double L=280.460+0.9856474*n,g=(357.528+0.9856003*n)*D;
+  const double lam=(L+1.915*sin(g)+0.020*sin(2*g))*D,eps=(23.439-0.0000004*n)*D;
+  const double dec=asin(sin(eps)*sin(lam)),ra=atan2(cos(eps)*sin(lam),cos(lam));
+  const double H=fmod(18.697374558+24.06570982441908*n,24.0)*15*D+lon*D-ra;
+  return asin(sin(lat*D)*sin(dec)+cos(lat*D)*cos(dec)*cos(H))/D;
+}
+struct SunState {
+  bool up=false,found=false;
+  time_t now=0,from=0,to=0; // the last and next sunrise or sunset
+};
+SunState sunState(time_t now,const Settings &c){
+  SunState s;s.now=now;
+  auto above=[&](time_t t){return sunAltitude(t,c.lat,c.lon)>-0.833;};
+  s.up=above(now);
+  // Step away from now until the sun changes side, then narrow it to the minute.
+  auto edge=[&](int step)->time_t{
+    for(int i=1;i<=144;i++){
+      time_t far=now+(time_t)step*i;
+      if(above(far)==s.up)continue;
+      time_t near=far-step;
+      for(int k=0;k<8;k++){const time_t mid=near+(far-near)/2;if(above(mid)==s.up)near=mid;else far=mid;}
+      return far;
+    }
+    return 0;
+  };
+  s.from=edge(-600);s.to=edge(600);s.found=s.from&&s.to;
+  return s;
+}
+// 0 = new moon, 0.5 = full moon.
+double moonPhase(time_t utc){
+  const double p=fmod((utc-947182440.0)/86400.0/29.530588853,1.0);
+  return p<0?p+1:p;
+}
+const char *moonName(double p){
+  if(p<0.033||p>0.967)return "NEW MOON";
+  if((p>0.217&&p<0.283)||(p>0.717&&p<0.783))return "HALF MOON";
+  if(p>0.467&&p<0.533)return "FULL MOON";
+  return p<0.5?"WAXING":"WANING";
+}
+void drawMoon(Adafruit_GFX &t,int cx,int cy,int r,double phase,bool south){
+  const double edge=cos(phase*2*M_PI);
+  for(int dy=-r;dy<=r;dy++){
+    const int w=(int)lround(sqrt((double)(r*r-dy*dy)));
+    t.drawFastHLine(cx-w,cy+dy,2*w+1,0x3186); // unlit side
+    int a=phase<0.5?(int)lround(w*edge):-w,b=phase<0.5?w:(int)lround(-w*edge);
+    if(south){const int swap=a;a=-b;b=-swap;}
+    if(b>a)t.drawFastHLine(cx+a,cy+dy,b-a+1,0xEF7D);
+  }
+}
+String localClock(time_t utc,const Settings &c){
+  struct tm t;dateTimeLocal(utc,c,t);
+  int h=t.tm_hour;if(!c.clock24){h%=12;if(!h)h=12;}
+  char out[16];snprintf(out,sizeof(out),"%d:%02d",h,t.tm_min);return String(out);
+}
+void viewSun(Adafruit_GFX &t,const Settings &c,const SunState &s,uint32_t beat){
+  rightFrame(t,0x6EFB,0x28C8);
+  if(!c.locationSet){center(t,"SUN & MOON",92,2,0x6EFB);center(t,"SET LOCATION",126,1,WHITE);return;}
+  const double phase=moonPhase(s.now);
+  center(t,s.up?"DAYLIGHT":moonName(phase),38,1,s.up?0xFE60:0x9DDF);
+  static const uint8_t STARS[][2]={{52,88},{66,66},{88,104},{101,58},{118,92},{139,62},{150,108},
+    {171,77},{190,99},{73,124},{164,128},{122,121},{42,113},{199,120}};
+  if(!s.up)for(int i=0;i<14;i++)
+    fillStar(t,STARS[i][0],STARS[i][1],(beat+i)%5==0?3:1,i%3?0x8410:WHITE);
+  for(int i=0;i<=36;i++){ // path across the sky
+    const float a=PI+i*PI/36;
+    t.drawPixel(120+(int)lroundf(66*cosf(a)),136+(int)lroundf(66*sinf(a)),0x8410);
+  }
+  t.drawFastHLine(36,136,169,s.up?0x3D89:0x39E7);
+  float f=s.found&&s.to>s.from?(float)(s.now-s.from)/(float)(s.to-s.from):0.5f;
+  const float a=PI+f*PI;
+  const int x=120+(int)lroundf(66*cosf(a)),y=136+(int)lroundf(66*sinf(a));
+  if(s.up){
+    for(int i=0;i<8;i++){
+      const float r=i*PI/4+((beat&1)?PI/16:0);
+      t.drawLine(x+(int)(14*cosf(r)),y+(int)(14*sinf(r)),x+(int)(19*cosf(r)),y+(int)(19*sinf(r)),0xFE60);
+    }
+    t.fillCircle(x,y,11,0xFE60);
+  }else drawMoon(t,x,y,14,phase,c.lat<0);
+  if(!s.found){center(t,s.up?"SUN ALL DAY":"POLAR NIGHT",160,2,WHITE);return;}
+  const long minutes=(long)((s.to-s.now+59)/60);
+  center(t,s.up?"SUNSET IN":"SUNRISE IN",145,1,DIM);
+  center(t,String((int)(minutes/60))+"h "+String((int)(minutes%60))+"m",164,2,WHITE);
+  const time_t rise=s.up?s.from:s.to,set=s.up?s.to:s.from;
+  center(t,localClock(rise,c)+"  -  "+localClock(set,c),189,1,0xFE60);
+}
+
+// ---- Year Wheel ----
+struct YearData {
+  int year=2026,today=0,length=365,count=0,nextId=-1,nextDays=0,nextDay=0;
+  struct Mark{uint16_t day,color;bool personal;} mark[TOTAL_HOLIDAYS];
+};
+void yearData(const Settings &c,CalendarDate today,YearData &y){
+  const int32_t jan1=daysFromCivil(today.year,1,1),now=daysFromCivil(today.year,today.month,today.day);
+  y.year=today.year;y.today=now-jan1;y.length=daysFromCivil(today.year+1,1,1)-jan1;
+  y.count=0;y.nextId=-1;
+  for(int i=0;i<TOTAL_HOLIDAYS;i++){
+    if(!eventAvailable(i,c,true))continue;
+    const CalendarDate d=nextEventDate(i,today,c);
+    if(d.year==0)continue;
+    const int days=daysFromCivil(d.year,d.month,d.day)-now;
+    if(days>366)continue;
+    // Each occasion sits at its own place in the calendar, wrapping into next year.
+    const int place=daysFromCivil(today.year,d.month,d.day)-jan1;
+    y.mark[y.count++]={(uint16_t)place,primaryColor(holidayTheme(i)),i>=CUSTOM_START};
+    if(y.nextId<0||days<y.nextDays){y.nextId=i;y.nextDays=days;y.nextDay=place;}
+  }
+}
+void viewYear(Adafruit_GFX &t,const Settings &c,const YearData &y,uint32_t beat){
+  t.fillScreen(BLACK);
+  auto px=[&](float day,int r){return 120+(int)lroundf(r*cosf(day*2*PI/y.length-PI/2));};
+  auto py=[&](float day,int r){return 120+(int)lroundf(r*sinf(day*2*PI/y.length-PI/2));};
+  // The part of the year already gone is dim; what is still to come is brighter.
+  for(int d=0;d<y.length;d++)t.fillCircle(px(d,84),py(d,84),1,d<y.today?0x2945:0x6B4D);
+  static const char *const M="JFMAMJJASOND";
+  t.setFont(FONTS[0]);t.setTextSize(1);
+  for(int m=0;m<12;m++){
+    const float mid=m*y.length/12.0f+y.length/24.0f;
+    const char letter[2]={M[m],0};
+    int16_t bx,by;uint16_t w,h;t.getTextBounds(letter,0,0,&bx,&by,&w,&h);
+    t.setTextColor(m*y.length/12<=y.today&&y.today<(m+1)*y.length/12?WHITE:0x8410);
+    t.setCursor(px(mid,104)-(int)w/2-bx,py(mid,104)-(int)h/2-by);t.print(letter);
+  }
+  t.setFont(nullptr);
+  for(int i=0;i<y.count;i++){
+    const int x=px(y.mark[i].day,84),z=py(y.mark[i].day,84);
+    if(y.mark[i].personal){t.fillCircle(x,z,5,WHITE);t.fillCircle(x,z,3,y.mark[i].color);}
+    else t.fillCircle(x,z,3,y.mark[i].color);
+  }
+  // Today's hand, and a ring around whatever is next.
+  for(int side=-1;side<=1;side++)
+    t.drawLine(px(y.today,68)+side,py(y.today,68),px(y.today,94)+side,py(y.today,94),WHITE);
+  center(t,String(y.year),72,1,DIM);
+  if(y.nextId<0){center(t,"NO DATES",112,2,WHITE);return;}
+  t.drawCircle(px(y.nextDay,84),py(y.nextDay,84),(beat&1)?8:7,WHITE);
+  const String name=displayName(y.nextId,c);
+  const uint16_t tint=primaryColor(holidayTheme(y.nextId));
+  int split=-1,narrowest=9999; // long names go on two lines
+  if(textWidth(t,name,2)>146)for(int i=1;i<(int)name.length()-1;i++){
+    if(name[i]!=' ')continue;
+    const int w=max(textWidth(t,name.substring(0,i),2),textWidth(t,name.substring(i+1,name.length()),2));
+    if(w<narrowest){split=i;narrowest=w;}
+  }
+  if(split<0)center(t,name,104,2,tint,146);
+  else{
+    const int sz=narrowest<=146?2:1; // both lines the same size
+    center(t,name.substring(0,split),94,sz,tint,146);
+    center(t,name.substring(split+1,name.length()),115,sz,tint,146);
+  }
+  if(y.nextDays==0)center(t,"TODAY",142,2,WHITE);
+  else center(t,"IN "+String(y.nextDays)+(y.nextDays==1?" DAY":" DAYS"),142,1,WHITE);
+}
+
 void renderRight(const Settings &c,CalendarDate today){
   const int mode=activeView(c,millis());
+  if(mode==1){
+    const SunState sun=sunState(time(nullptr),c);
+    const uint32_t beat=c.motionEnabled?millis()/650UL:0;
+    present(holidayTft,[&](Adafruit_GFX &t){viewSun(t,c,sun,beat);});return;
+  }
+  if(mode==2){
+    static YearData year; // too large for the stack
+    yearData(c,today,year);
+    const uint32_t beat=c.motionEnabled?millis()/650UL:0;
+    present(holidayTft,[&](Adafruit_GFX &t){viewYear(t,c,year,beat);});return;
+  }
   if(mode==5){
     const Weather w=currentWeather();
     const uint32_t beat=c.motionEnabled?millis()/650UL:0;
@@ -1672,7 +1844,7 @@ void renderRight(const Settings &c,CalendarDate today){
     return;
   }
   const uint32_t beat=millis()/650UL;
-  present(holidayTft,[&](Adafruit_GFX &t){viewHoliday(t,c,pick,mode,beat,today);});
+  present(holidayTft,[&](Adafruit_GFX &t){viewHoliday(t,c,pick,beat,today);});
 }
 void jsonReply(JsonDocument &d,int code=200){String out;serializeJson(d,out);server.send(code,"application/json",out);}
 void bad(const String &s){JsonDocument d;d["error"]=s;jsonReply(d,400);}
@@ -1680,7 +1852,7 @@ void getConfig(){
   Settings c=snapshot();JsonDocument d;
   d["wifi"]=WiFi.status()==WL_CONNECTED?"connected":"not connected";
   d["homeIp"]=WiFi.status()==WL_CONNECTED?WiFi.localIP().toString():"";
-  d["setupActive"]=apActive;d["site"]=c.site;d["lat"]=c.lat;d["lon"]=c.lon;
+  d["setupActive"]=apActive;d["locked"]=pagePassword.length()>0;d["site"]=c.site;d["lat"]=c.lat;d["lon"]=c.lon;
   d["locationSet"]=c.locationSet;d["timezone"]=c.timezone;
   d["tzAbbr"]=effectiveZoneLabel(time(nullptr),c);d["tzMode"]=c.tzMode;
   d["autoZoneReady"]=c.timezone.length()>0&&c.timezone!="UTC";
@@ -1803,20 +1975,46 @@ void saveDisplay(){
   savePrefs();refreshClock=true;refreshHoliday=true;
   JsonDocument d;d["message"]="Season Clock settings saved. No restart needed.";jsonReply(d);
 }
+// Asks for the page password if the owner has set one.
+bool signedIn(){
+  if(!pagePassword.length()||server.authenticate("clock",pagePassword.c_str()))return true;
+  server.requestAuthentication(BASIC_AUTH,"Season Clock","Password needed");
+  return false;
+}
+// Changes must come from our own page. Other websites cannot add this header.
+bool ownPage(){
+  if(!signedIn())return false;
+  if(server.header("X-Clock")=="1")return true;
+  server.send(403,"application/json","{\"error\":\"Reload the settings page and try again\"}");
+  return false;
+}
+void savePassword(){
+  const String next=server.arg("password");
+  if(next.length()&&(next.length()<6||next.length()>32)){bad("Use 6 to 32 characters");return;}
+  for(unsigned i=0;i<next.length();i++)
+    if(next[i]<33||next[i]>126){bad("Use letters, numbers and symbols, without spaces");return;}
+  pagePassword=next;prefs.putString("webpass",pagePassword);
+  JsonDocument d;d["message"]=next.length()?"Password saved. Sign in with the name clock.":"Password removed.";
+  jsonReply(d);
+}
 void initWeb(){
-  server.on("/",HTTP_GET,[](){server.send_P(200,"text/html",SEASON_UI);});
+  server.on("/",HTTP_GET,[](){if(signedIn())server.send_P(200,"text/html",SEASON_UI);});
   server.on("/setup",HTTP_GET,[](){server.sendHeader("Location","/",true);server.send(302,"text/plain","");});
-  server.on("/api/config",HTTP_GET,getConfig);
+  server.on("/api/config",HTTP_GET,[](){if(signedIn())getConfig();});
   server.on("/api/scan",HTTP_GET,[](){
+    if(!signedIn())return;
     int n=WiFi.scanNetworks(false,true);JsonDocument d;JsonArray a=d["networks"].to<JsonArray>();
     if(n>=0){for(int i=0;i<n&&i<30;i++){
       JsonObject o=a.add<JsonObject>();o["ssid"]=WiFi.SSID(i);o["rssi"]=WiFi.RSSI(i);
     }}WiFi.scanDelete();jsonReply(d);
   });
-  server.on("/api/wifi",HTTP_POST,saveWifi);
-  server.on("/api/location",HTTP_POST,saveLocation);
-  server.on("/api/display",HTTP_POST,saveDisplay);
+  server.on("/api/wifi",HTTP_POST,[](){if(ownPage())saveWifi();});
+  server.on("/api/location",HTTP_POST,[](){if(ownPage())saveLocation();});
+  server.on("/api/display",HTTP_POST,[](){if(ownPage())saveDisplay();});
   server.onNotFound([](){server.send(404,"text/plain","Page not found");});
+  server.on("/api/password",HTTP_POST,[](){if(ownPage())savePassword();});
+  static const char *headers[]={"X-Clock"};
+  server.collectHeaders(headers,1);
   server.begin();
 }
 void setup(){
@@ -1828,15 +2026,40 @@ void setup(){
   clockTft.begin(27000000);holidayTft.begin(27000000);
   clockTft.setRotation(0);holidayTft.setRotation(0);
   clockTft.fillScreen(BLACK);holidayTft.fillScreen(BLACK);
+  pinMode(0,INPUT_PULLUP); // BOOT button
   center(clockTft,"SEASON",91,2,GOLD);center(clockTft,"CLOCK",115,2,WHITE);center(holidayTft,"SEASON",91,2,GOLD);center(holidayTft,"SCENES",115,2,WHITE);
   startAP();connectHome();initWeb();
   configTime(0,0,"pool.ntp.org","time.google.com");
   configureTimezone(cfg.tzMode);
   xTaskCreatePinnedToCore(weatherWorker,"weather",10240,nullptr,1,nullptr,0);
 }
+void viewSetup(Adafruit_GFX &t){
+  rightFrame(t,GOLD,0x39E7);
+  center(t,"SETUP WI-FI",36,1,GOLD);
+  center(t,"SeasonClock-Setup",68,1,WHITE);
+  center(t,"PASSWORD",100,1,DIM);
+  center(t,apPassword,122,3,WHITE);
+  center(t,"then open",162,1,DIM);
+  center(t,"192.168.4.1",184,1,GOLD);
+}
+// Holding the BOOT button for five seconds removes a forgotten page password.
+void checkResetButton(){
+  static uint32_t since=0;static bool done=false;
+  if(digitalRead(0)==HIGH){since=0;done=false;return;}
+  if(!since){since=millis();return;}
+  if(done||millis()-since<5000UL)return;
+  done=true;pagePassword="";prefs.remove("webpass");
+  present(holidayTft,[](Adafruit_GFX &t){rightFrame(t,GOLD,0x39E7);
+    center(t,"PASSWORD",92,2,WHITE);center(t,"REMOVED",124,2,GOLD);});
+  delay(3000);refreshHoliday=true;
+}
 void loop(){
   server.handleClient();
+  checkResetButton();
   const uint32_t now=millis();
+  // Show the setup details until the clock is on a network, or after two minutes offline.
+  static uint32_t lastOnline=0;static bool setupShown=false;
+  if(WiFi.status()==WL_CONNECTED)lastOnline=now;
   static uint32_t prevClockPoll=0,prevRight=0,prevWifi=0,reconnectAt=0;
   static int64_t lastMinute=-1;static bool ipShown=false;
   static int previousMode=-1,previousId=-1;static int32_t previousDate=-1;
@@ -1860,7 +2083,11 @@ void loop(){
   int32_t dnum=daysFromCivil(today.year,today.month,today.day);
   // Animation frames run about once per 650ms.
   uint32_t minimum=((mode<=2||mode==5) && c.motionEnabled)?650UL:30000UL;
-  if(refreshHoliday||mode!=previousMode||chosen.id!=previousId||dnum!=previousDate||now-prevRight>=minimum){
+  const bool needSetup=apActive&&WiFi.status()!=WL_CONNECTED&&(!c.ssid.length()||now-lastOnline>120000UL);
+  if(needSetup!=setupShown){setupShown=needSetup;refreshHoliday=true;}
+  if(needSetup){
+    if(refreshHoliday){refreshHoliday=false;present(holidayTft,viewSetup);}
+  }else if(refreshHoliday||mode!=previousMode||chosen.id!=previousId||dnum!=previousDate||now-prevRight>=minimum){
     previousMode=mode;previousId=chosen.id;previousDate=dnum;prevRight=now;
     refreshHoliday=false;
     if(utc<=1700000000)
