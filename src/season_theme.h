@@ -148,13 +148,14 @@ void viewSeason(Adafruit_GFX &t,const Settings &c,const HolidayPick &pick,time_t
   center(t,"in "+String(pick.days)+" days",196,1,rgb(k.soft));
 }
 // A quiet version of the scene behind the other right-screen views.
-void seasonBackdrop(Adafruit_GFX &t){
+// The year wheel skips the hill: it sits right under the month letters.
+void seasonBackdrop(Adafruit_GFX &t,bool hill){
   const int s=themeSeason;
   static const uint32_t TOP[4]={0x040A18,0x030A1C,0x0C0818,0x020818};
   static const uint32_t FOOT[4]={0x12301C,0x082C34,0x341808,0x102C50};
   static const uint32_t HILL[4]={0x1E4A28,0x17463A,0x4A240C,0x3A5478};
   skyBlend(t,0,240,TOP[s],FOOT[s]);
-  t.fillCircle(92,420,212,rgb(HILL[s]));
+  if(hill)t.fillCircle(92,420,212,rgb(HILL[s]));
   if(s!=1)seasonDrift(t,s,7,206);
 }
 // One digit, blended onto the black clock face for smooth edges.

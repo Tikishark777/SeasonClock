@@ -1507,7 +1507,7 @@ void viewWeather(Adafruit_GFX &t,const Settings &c,const Weather &w,uint32_t bea
 }
 // The Seasons theme lives in season_theme.h, included further down.
 void drawSeasonClock(Adafruit_GFX &t,const Settings &c,const struct tm &tm,bool showIp,const String &ip,const Weather &w);
-void seasonBackdrop(Adafruit_GFX &t);
+void seasonBackdrop(Adafruit_GFX &t,bool hill=true);
 bool seasonThemeOn();
 void drawClock(Adafruit_GFX &clockTft,const Settings &c,int holidayTheme,
                time_t now,bool showIp,const String &ip,const Weather &w){
@@ -1837,7 +1837,7 @@ void yearData(const Settings &c,CalendarDate today,YearData &y){
   }
 }
 void viewYear(Adafruit_GFX &t,const Settings &c,const YearData &y,uint32_t beat){
-  if(seasonThemeOn())seasonBackdrop(t);else t.fillScreen(BLACK);
+  if(seasonThemeOn())seasonBackdrop(t,false);else t.fillScreen(BLACK);
   auto px=[&](float day,int r){return 120+(int)lroundf(r*cosf(day*2*PI/y.length-PI/2));};
   auto py=[&](float day,int r){return 120+(int)lroundf(r*sinf(day*2*PI/y.length-PI/2));};
   // The part of the year already gone is dim; what is still to come is brighter.
