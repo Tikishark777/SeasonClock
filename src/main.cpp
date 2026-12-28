@@ -1,6 +1,6 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v1.1.0 - independent holiday clock by John Christensen (@Tikishark777).
+ * v1.2.0 - independent holiday clock by John Christensen (@Tikishark777).
  * Display wiring follows the layout used by GulfCoastMaker's SkyOrb.
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
@@ -46,6 +46,8 @@ struct Settings {
   bool autoHoliday=true,clock24=false,showSeconds=false,locationSet=false;
   bool showWorldwide=false,seasonalScenes=true,motionEnabled=true,includeObservances=true;
   int testStage=-1; // -1 = real calendar; 0..4 = visual preview (temporary setting).
+  int theme=0; // 0 = classic, 1 = seasons
+  int testSeason=-1; // -1 = real season; 0..3 = preview (temporary setting).
   uint8_t rotation=31; // views in the rotation, one bit each, in ROTATION_VIEWS order
   uint8_t extras=0; // one bit per optional holiday (Lunar New Year ... Eid al-Adha)
   bool nightOn=false;
@@ -509,6 +511,7 @@ void savePrefs(){
   prefs.putInt("offset",c.utcOffset);prefs.putInt("region",c.region);prefs.putInt("holiday",c.holiday);prefs.putInt("hcount",H_COUNT);
   prefs.putBool("automatic",c.autoHoliday);prefs.putInt("view",c.view);prefs.putInt("period",c.rotateSeconds);
   prefs.putBool("24h",c.clock24);prefs.putBool("seconds",c.showSeconds);prefs.putInt("date",c.dateFormat);
+  prefs.putInt("theme",c.theme);
   prefs.putInt("tzmode",c.tzMode);prefs.putInt("tempunit",c.tempUnit);
   prefs.putInt("rotation",c.rotation);prefs.putInt("extras",c.extras);prefs.putBool("night",c.nightOn);
   prefs.putInt("nstart",c.nightStart);prefs.putInt("nend",c.nightEnd);prefs.putInt("nlevel",c.nightLevel);
@@ -535,6 +538,7 @@ void loadPrefs(){
   cfg.holiday=clampI(saved,0,TOTAL_HOLIDAYS-1);
   cfg.autoHoliday=prefs.getBool("automatic",true);cfg.view=clampI(prefs.getInt("view",0),0,5);
   cfg.tempUnit=clampI(prefs.getInt("tempunit",0),0,2);
+  cfg.theme=clampI(prefs.getInt("theme",0),0,1);
   apPassword=prefs.getString("appass","");pagePassword=prefs.getString("webpass","");
   cfg.rotation=prefs.getInt("rotation",31)&31;
   if(!cfg.rotation)cfg.rotation=31;
@@ -584,7 +588,7 @@ bool fetchWeather(){
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","SeasonClock/1.1.0 (https://github.com/Tikishark777/SeasonClock)");
+  http.addHeader("User-Agent","SeasonClock/1.2.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
   int code=http.GET();bool ok=false,zoneChanged=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
@@ -1501,12 +1505,17 @@ void viewWeather(Adafruit_GFX &t,const Settings &c,const Weather &w,uint32_t bea
     center(t,"SUN "+clockText(w.sunrise)+"-"+clockText(w.sunset),184,1,0xFE60);
   }
 }
+// The Seasons theme lives in season_theme.h, included further down.
+void drawSeasonClock(Adafruit_GFX &t,const Settings &c,const struct tm &tm,bool showIp,const String &ip,const Weather &w);
+void seasonBackdrop(Adafruit_GFX &t);
+bool seasonThemeOn();
 void drawClock(Adafruit_GFX &clockTft,const Settings &c,int holidayTheme,
                time_t now,bool showIp,const String &ip,const Weather &w){
   const uint16_t accent=primaryColor(holidayTheme),second=secondaryColor(holidayTheme);
   clockTft.fillScreen(BLACK);
   if(now<1700000000){ring(clockTft,accent,second);center(clockTft,"SYNCING TIME",112,2,WHITE);return;}
   struct tm t;dateTimeLocal(now,c,t);
+  if(seasonThemeOn()){drawSeasonClock(clockTft,c,t,showIp,ip,w);return;}
   // Sixty tick marks, only when seconds are on; they light up as the minute passes.
   for(int i=0;i<60&&c.showSeconds;i++){
     const float a=i*PI/30.0f-PI/2,ca=cosf(a),sa=sinf(a);
@@ -1549,6 +1558,7 @@ void renderClock(const Settings &c,int holidayTheme){
   present(clockTft,[&](Adafruit_GFX &t){drawClock(t,c,holidayTheme,now,showIp,ip,w);});
 }
 void rightFrame(Adafruit_GFX &t,uint16_t main,uint16_t alt){
+  if(seasonThemeOn()){seasonBackdrop(t);return;}
   t.fillScreen(BLACK);ring(t,main,alt);
 }
 bool remembranceDay(int id);
@@ -1827,7 +1837,7 @@ void yearData(const Settings &c,CalendarDate today,YearData &y){
   }
 }
 void viewYear(Adafruit_GFX &t,const Settings &c,const YearData &y,uint32_t beat){
-  t.fillScreen(BLACK);
+  if(seasonThemeOn())seasonBackdrop(t);else t.fillScreen(BLACK);
   auto px=[&](float day,int r){return 120+(int)lroundf(r*cosf(day*2*PI/y.length-PI/2));};
   auto py=[&](float day,int r){return 120+(int)lroundf(r*sinf(day*2*PI/y.length-PI/2));};
   // The part of the year already gone is dim; what is still to come is brighter.
@@ -1871,6 +1881,9 @@ void viewYear(Adafruit_GFX &t,const Settings &c,const YearData &y,uint32_t beat)
   else center(t,"IN "+String(y.nextDays)+(y.nextDays==1?" DAY":" DAYS"),142,1,WHITE);
 }
 
+#include "season_theme.h"
+bool seasonThemeOn(){return themeSeason>=0;}
+
 void renderRight(const Settings &c,CalendarDate today){
   const int mode=activeView(c,millis());
   if(mode==1){
@@ -1895,6 +1908,12 @@ void renderRight(const Settings &c,CalendarDate today){
     present(holidayTft,[](Adafruit_GFX &t){rightFrame(t,0x6EFB,0x2452);center(t,"ADD A HOLIDAY",103,2,WHITE);});
     return;
   }
+  // In the Seasons theme the landscape counts down, then the occasion's own
+  // scene takes over on the eve and the day.
+  if(themeSeason>=0&&pick.days>1&&c.testStage<0){
+    const time_t now=time(nullptr);
+    present(holidayTft,[&](Adafruit_GFX &t){viewSeason(t,c,pick,now);});return;
+  }
   const uint32_t beat=millis()/650UL;
   present(holidayTft,[&](Adafruit_GFX &t){viewHoliday(t,c,pick,beat,today);});
 }
@@ -1912,6 +1931,7 @@ void getConfig(){
   d["region"]=c.region;d["holiday"]=c.holiday;d["autoHoliday"]=c.autoHoliday;
   d["showWorldwide"]=c.showWorldwide;d["seasonalScenes"]=c.seasonalScenes;
   d["motionEnabled"]=c.motionEnabled;d["includeObservances"]=c.includeObservances;
+  d["theme"]=c.theme;d["testSeason"]=c.testSeason;
   d["tempUnit"]=c.tempUnit;d["extras"]=c.extras;d["rotation"]=c.rotation;
   d["nightOn"]=c.nightOn;d["nightLevel"]=c.nightLevel;
   d["tiltLeft"]=tiltLeft;d["tiltRight"]=tiltRight;
@@ -1978,6 +1998,8 @@ void saveDisplay(){
   c.includeObservances=server.arg("includeObservances")=="1";
   c.testStage=server.hasArg("testStage")?clampI(server.arg("testStage").toInt(),-1,4):-1;
   c.view=view;c.rotateSeconds=period;
+  if(server.hasArg("theme"))c.theme=clampI(server.arg("theme").toInt(),0,1);
+  c.testSeason=server.hasArg("testSeason")?clampI(server.arg("testSeason").toInt(),-1,3):-1;
   if(server.hasArg("tempUnit"))c.tempUnit=clampI(server.arg("tempUnit").toInt(),0,2);
   if(server.hasArg("extras"))c.extras=server.arg("extras").toInt()&31;
   if(server.hasArg("rotation")){
@@ -2018,6 +2040,7 @@ void saveDisplay(){
   cfg.motionEnabled=c.motionEnabled;cfg.includeObservances=c.includeObservances;cfg.testStage=c.testStage;
   cfg.view=c.view;cfg.rotateSeconds=c.rotateSeconds;cfg.dateFormat=c.dateFormat;
   cfg.tzMode=c.tzMode;cfg.tempUnit=c.tempUnit;
+  cfg.theme=c.theme;cfg.testSeason=c.testSeason;
   cfg.rotation=c.rotation;cfg.extras=c.extras;cfg.nightOn=c.nightOn;cfg.nightLevel=c.nightLevel;
   cfg.nightStart=c.nightStart;cfg.nightEnd=c.nightEnd;
   cfg.clock24=c.clock24;cfg.showSeconds=c.showSeconds;
@@ -2124,6 +2147,7 @@ void loop(){
   static HolidayPick chosen;static uint32_t prevPick=0;
   if(!prevPick||refreshHoliday||refreshClock||now-prevPick>=1000){prevPick=now;chosen=nextHoliday(today,c,c.autoHoliday?0:1);}
   int theme=chosen.id>=0?holidayTheme(chosen.id):4;
+  updateTheme(c,today,utc);
   const int level=brightnessFor(utc,c);
   if(level!=brightness){brightness=level;refreshClock=true;refreshHoliday=true;prevClockPoll=0;}
   if(now-prevClockPoll>=1000){
@@ -2139,6 +2163,8 @@ void loop(){
   int32_t dnum=daysFromCivil(today.year,today.month,today.day);
   // Animation frames run about once per 650ms.
   uint32_t minimum=((mode<=2||mode==5) && c.motionEnabled)?650UL:30000UL;
+  // The landscape moves more smoothly than the other scenes.
+  if(mode==0&&themeSeason>=0&&chosen.days>1&&c.motionEnabled)minimum=300UL;
   const bool needSetup=apActive&&WiFi.status()!=WL_CONNECTED&&(!c.ssid.length()||now-lastOnline>120000UL);
   if(needSetup!=setupShown){setupShown=needSetup;refreshHoliday=true;}
   if(needSetup){
