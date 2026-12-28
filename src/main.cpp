@@ -1,6 +1,6 @@
 /*
  * Season Clock - Every Season. Every Celebration. Every Moment.
- * v0.9.0 test build - independent holiday clock by John Christensen (@Tikishark777).
+ * v1.1.0 - independent holiday clock by John Christensen (@Tikishark777).
  * Display wiring follows the layout used by GulfCoastMaker's SkyOrb.
  * Holiday dates are calendar dates, not authoritative public-holiday schedules.
  * SPDX-License-Identifier: MIT
@@ -166,20 +166,69 @@ static String apPassword;    // setup network, unique to each clock
 static String pagePassword;  // optional, for the settings page
 static BandCanvas band; // Shared by both screens; only loop() draws.
 static int brightness=100; // percent, lowered by night mode
+static int tiltLeft=0,tiltRight=0; // degrees, clockwise, to suit the housing
+static constexpr int TILT_MAX=10,TILT_STRIP=24,TILT_WINDOW=3*TILT_STRIP;
+static uint16_t *tiltBuffer=nullptr; // only claimed if a screen is tilted
+bool tiltReady(){
+  if(!tiltBuffer)tiltBuffer=(uint16_t*)malloc(TILT_WINDOW*BandCanvas::SIZE*2);
+  return tiltBuffer!=nullptr;
+}
+static inline void dimPixels(uint16_t *px,int count){
+  if(brightness>=100)return;
+  for(int i=0;i<count;i++){
+    const uint16_t c=px[i];
+    px[i]=(((c>>11)*brightness/100)<<11)|((((c>>5)&63)*brightness/100)<<5)|((c&31)*brightness/100);
+  }
+}
+// Mix two RGB565 colours, f = 0..31 parts of the second.
+static inline uint32_t spread(uint16_t c){return (c|((uint32_t)c<<16))&0x07E0F81F;}
+static inline uint32_t mix(uint32_t a,uint32_t b,uint32_t f){return ((a*(32-f)+b*f)>>5)&0x07E0F81F;}
+// The same strip-by-strip drawing, turned about the centre of the screen. The
+// last three strips are kept so each finished row can be sampled from them.
+template <typename Draw>
+void presentTilted(Adafruit_GC9A01A &tft,Draw draw,int degrees){
+  const int SIZE=BandCanvas::SIZE,ROWS=BandCanvas::ROWS;
+  const float angle=degrees*PI/180.0f,co=cosf(angle),si=sinf(angle);
+  const int32_t stepX=lroundf(co*65536),stepY=lroundf(-si*65536);
+  uint16_t *out=band.pixels();
+  int row=0;
+  for(int top=0;top<SIZE;top+=TILT_STRIP){
+    band.startBand(top,tiltBuffer+(top%TILT_WINDOW)*SIZE,TILT_STRIP);
+    draw(band);
+    const int ready=top+TILT_STRIP-1;
+    for(;row<SIZE;row++){
+      const float dy=row-119.5f;
+      if(min((int)floorf(co*dy+fabsf(si)*119.5f+119.5f)+1,SIZE-1)>ready)break;
+      int32_t x=lroundf((-co*119.5f+si*dy+119.5f)*65536);
+      int32_t y=lroundf((si*119.5f+co*dy+119.5f)*65536);
+      uint16_t *line=out+(row%ROWS)*SIZE;
+      for(int col=0;col<SIZE;col++,x+=stepX,y+=stepY){
+        const int ix=x>>16,iy=y>>16;
+        auto at=[&](int px,int py)->uint32_t{
+          if(px<0||px>=SIZE||py<0||py>=SIZE)return 0;
+          return spread(tiltBuffer[(py%TILT_WINDOW)*SIZE+px]);
+        };
+        const uint32_t fx=(x>>11)&31,fy=(y>>11)&31;
+        const uint32_t v=mix(mix(at(ix,iy),at(ix+1,iy),fx),mix(at(ix,iy+1),at(ix+1,iy+1),fx),fy);
+        line[col]=(uint16_t)(v|(v>>16));
+      }
+      if(row%ROWS==ROWS-1){
+        dimPixels(out,SIZE*ROWS);
+        tft.drawRGBBitmap(0,row-ROWS+1,out,SIZE,ROWS);
+      }
+    }
+  }
+}
 // draw() runs once per strip, so it must produce the same picture every time:
 // read the clock, millis() and Wi-Fi state BEFORE calling present().
 template <typename Draw>
 void present(Adafruit_GC9A01A &tft,Draw draw){
+  const int tilt=&tft==&clockTft?tiltLeft:tiltRight;
+  if(tilt&&tiltReady()){presentTilted(tft,draw,tilt);return;}
   for(int16_t top=0;top<BandCanvas::SIZE;top+=BandCanvas::ROWS){
     band.startBand(top);
     draw(band);
-    if(brightness<100){
-      uint16_t *px=band.pixels();
-      for(int i=0;i<BandCanvas::SIZE*BandCanvas::ROWS;i++){
-        const uint16_t c=px[i];
-        px[i]=(((c>>11)*brightness/100)<<11)|((((c>>5)&63)*brightness/100)<<5)|((c&31)*brightness/100);
-      }
-    }
+    dimPixels(band.pixels(),BandCanvas::SIZE*BandCanvas::ROWS);
     tft.drawRGBBitmap(0,top,band.pixels(),BandCanvas::SIZE,BandCanvas::ROWS);
   }
 }
@@ -463,6 +512,7 @@ void savePrefs(){
   prefs.putInt("tzmode",c.tzMode);prefs.putInt("tempunit",c.tempUnit);
   prefs.putInt("rotation",c.rotation);prefs.putInt("extras",c.extras);prefs.putBool("night",c.nightOn);
   prefs.putInt("nstart",c.nightStart);prefs.putInt("nend",c.nightEnd);prefs.putInt("nlevel",c.nightLevel);
+  prefs.putInt("tiltl",tiltLeft);prefs.putInt("tiltr",tiltRight);
   prefs.putBool("world",c.showWorldwide);prefs.putBool("season",c.seasonalScenes);
   prefs.putBool("motion",c.motionEnabled);prefs.putBool("cultural",c.includeObservances);
   for(int i=0;i<3;i++){
@@ -492,6 +542,8 @@ void loadPrefs(){
   cfg.nightStart=clampI(prefs.getInt("nstart",22*60),0,1439);
   cfg.nightEnd=clampI(prefs.getInt("nend",7*60),0,1439);
   cfg.nightLevel=clampI(prefs.getInt("nlevel",0),0,2);
+  tiltLeft=clampI(prefs.getInt("tiltl",0),-TILT_MAX,TILT_MAX);
+  tiltRight=clampI(prefs.getInt("tiltr",0),-TILT_MAX,TILT_MAX);
   cfg.rotateSeconds=clampI(prefs.getInt("period",20),10,60);
   cfg.clock24=prefs.getBool("24h",false);cfg.showSeconds=prefs.getBool("seconds",false);
   cfg.dateFormat=clampI(prefs.getInt("date",0),0,2);
@@ -532,7 +584,7 @@ bool fetchWeather(){
   WiFiClientSecure ssl;ssl.setInsecure();ssl.setTimeout(10);
   HTTPClient http;http.setTimeout(11000);
   if(!http.begin(ssl,url))return false;
-  http.addHeader("User-Agent","SeasonClock/0.9.0 (https://github.com/Tikishark777/SeasonClock)");
+  http.addHeader("User-Agent","SeasonClock/1.1.0 (https://github.com/Tikishark777/SeasonClock)");
   http.addHeader("Accept-Encoding","identity");
   int code=http.GET();bool ok=false,zoneChanged=false;
   if(code==HTTP_CODE_OK){JsonDocument d;
@@ -1862,6 +1914,7 @@ void getConfig(){
   d["motionEnabled"]=c.motionEnabled;d["includeObservances"]=c.includeObservances;
   d["tempUnit"]=c.tempUnit;d["extras"]=c.extras;d["rotation"]=c.rotation;
   d["nightOn"]=c.nightOn;d["nightLevel"]=c.nightLevel;
+  d["tiltLeft"]=tiltLeft;d["tiltRight"]=tiltRight;
   auto hhmm=[](int m){char b[16];snprintf(b,sizeof(b),"%02d:%02d",m/60,m%60);return String(b);};
   d["nightStart"]=hhmm(c.nightStart);d["nightEnd"]=hhmm(c.nightEnd);
   const Weather w=currentWeather();
@@ -1970,6 +2023,8 @@ void saveDisplay(){
   cfg.clock24=c.clock24;cfg.showSeconds=c.showSeconds;
   for(int i=0;i<3;i++)cfg.custom[i]=c.custom[i];
   xSemaphoreGive(guard);
+  if(server.hasArg("tiltLeft"))tiltLeft=clampI(server.arg("tiltLeft").toInt(),-TILT_MAX,TILT_MAX);
+  if(server.hasArg("tiltRight"))tiltRight=clampI(server.arg("tiltRight").toInt(),-TILT_MAX,TILT_MAX);
   configureTimezone(c.tzMode);
   if(c.tzMode==0)needTimezone=true;
   savePrefs();refreshClock=true;refreshHoliday=true;
@@ -2027,7 +2082,8 @@ void setup(){
   clockTft.setRotation(0);holidayTft.setRotation(0);
   clockTft.fillScreen(BLACK);holidayTft.fillScreen(BLACK);
   pinMode(0,INPUT_PULLUP); // BOOT button
-  center(clockTft,"SEASON",91,2,GOLD);center(clockTft,"CLOCK",115,2,WHITE);center(holidayTft,"SEASON",91,2,GOLD);center(holidayTft,"SCENES",115,2,WHITE);
+  present(clockTft,[](Adafruit_GFX &t){t.fillScreen(BLACK);center(t,"SEASON",91,2,GOLD);center(t,"CLOCK",115,2,WHITE);});
+  present(holidayTft,[](Adafruit_GFX &t){t.fillScreen(BLACK);center(t,"SEASON",91,2,GOLD);center(t,"SCENES",115,2,WHITE);});
   startAP();connectHome();initWeb();
   configTime(0,0,"pool.ntp.org","time.google.com");
   configureTimezone(cfg.tzMode);
