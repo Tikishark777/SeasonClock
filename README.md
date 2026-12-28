@@ -29,6 +29,7 @@ Scenes add more detail as the day gets closer, and the outer ring fills up over 
 - Nine countries, with their own holidays
 - Three personal dates for birthdays or anniversaries
 - Night mode that dims or blanks both screens between times you choose
+- Screen alignment, to straighten either picture by up to 10 degrees if a display sits crooked
 - Automatic time zone from your location, or pick one yourself
 - A setup password that is different on every clock, and an optional password for the settings page
 
