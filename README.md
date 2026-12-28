@@ -4,7 +4,7 @@ A two-screen desk clock that counts down to the holidays. The left screen shows 
 
 It runs on an ESP32 with two round 1.28 inch displays, and you set it up from your phone. There is no app to install and no account to create.
 
-I made it for my own desk, and I'm sharing it so anyone who likes it can build one. A 3D printed housing is in progress and will be on MakerWorld later.
+I made it for my own desk, and I'm sharing it so anyone who likes it can build one.
 
 ## What it does
 
@@ -23,6 +23,10 @@ I made it for my own desk, and I'm sharing it so anyone who likes it can build o
 - Weather: conditions, feels like, high and low, chance of rain, sunrise and sunset
 
 Scenes add more detail as the day gets closer, and the outer ring fills up over the last 30 days. When the next holiday is more than a month away, you can have it show the current season instead.
+
+**Seasons theme**
+
+Pick **Seasons** on the Screens tab and both screens change to match the TikiShark faceplate: a clean clock face with large digits, and a landscape that follows the season, day and night, and the real moon, with the next occasion written underneath. The other right-screen views get a matching seasonal background. On the eve and the day of a holiday, its own animation comes back.
 
 **Also**
 
@@ -55,7 +59,7 @@ This is a decorative calendar, not an official one. It does not work out substit
 | --- | --- |
 | [30-pin ESP32 dev board](https://www.amazon.com/dp/B0DF2YJSHN) | ESP-WROOM-32 |
 | [Two GC9A01 round 1.28" displays](https://www.amazon.com/dp/B0B7TFRNN1) | 240 x 240, 7 pin. One for the clock, one for the holidays |
-| [30-pin ESP32 GPIO breakout board](https://www.amazon.com/dp/B0BNQ85GF3) | Optional. Screw terminals, so no soldering |
+| [30-pin ESP32 GPIO breakout board](https://www.amazon.com/dp/B0BNQ85GF3) | Screw terminals, so no soldering. Needed for the TikiShark case |
 | Jumper wires or soldered leads | To connect the displays |
 | USB cable | It has to carry data, not just power |
 
@@ -87,6 +91,14 @@ Both displays share the same SCL and SDA pins. Each display has its own RES, DC,
 | DC | GPIO 2 (D2) |
 | CS | GPIO 5 (D5) |
 
+## The case (optional)
+
+The software runs on the bare boards, so any housing will do. I designed the TikiShark clock case to hold them: one body with swappable faceplates, including a SeasonClock plate. The plates come thin or thick, in one color or three, so pick whichever you like. It will be on MakerWorld.
+
+![The TikiShark clock case with the SeasonClock faceplate (render)](case.png)
+
+The case needs the 30-pin screw-terminal breakout board, because its rails hold that board.
+
 ## Installing
 
 You don't need to install any programming tools.
@@ -112,13 +124,15 @@ Installing this way can erase the saved settings, so be ready to enter them agai
 | --- | --- |
 | Home | What's next, the weather, and the clock's address |
 | Holidays | Country, automatic or a single holiday, extra holidays, personal dates |
-| Screens | Right screen view, which views rotate and how fast, animation, night mode |
-| Clock | Location, time zone, time and date format, temperature units, seconds ring |
+| Screens | Theme, right screen view, which views rotate and how fast, animation, night mode |
+| Clock | Location, time zone, time and date format, Fahrenheit or Celsius, seconds ring |
 | Wi-Fi | Home network and settings password |
 
 To see how a scene looks without waiting for the date, open **Screens**, then **Preview a scene stage**. Set it back to off when you're done.
 
 ## Troubleshooting
+
+**The temperature is in the wrong units.** On the Clock tab, change **Temperature** under Left screen, then press **Save**. "By country" shows Fahrenheit only when the country is the United States.
 
 **The time shows UTC.** Set your city on the Clock tab, or choose a time zone by hand.
 
@@ -126,7 +140,7 @@ To see how a scene looks without waiting for the date, open **Screens**, then **
 
 **I can't reach the settings page.** Make sure your phone is on the same network as the clock. If the clock can't reach your Wi-Fi, it starts SeasonClock-Setup again.
 
-**I forgot the settings password.** Hold the BOOT button on the ESP32 for five seconds while the clock is running. If your housing covers the button, installing again with erase also clears it.
+**I forgot the settings password.** Hold the BOOT button on the ESP32 for five seconds while the clock is running. In the TikiShark case, take off the rear panel to reach it. Installing again with erase also clears it.
 
 **A screen stays blank.** Check that screen's RES, DC and CS wires against the table, and that both screens have 3.3V and ground.
 
@@ -146,6 +160,7 @@ If you fork the repository, GitHub Actions will build the firmware and publish y
 | --- | --- |
 | `src/main.cpp` | Calendar, drawing, Wi-Fi, weather and settings |
 | `src/web_ui.h` | The settings page |
+| `src/season_theme.h` | The Seasons theme |
 | `src/band_canvas.h` | Draws each screen in strips so it doesn't flicker |
 | `web-installer/` | The install website |
 
@@ -155,7 +170,7 @@ Each clock makes its own setup password the first time it starts. The settings p
 
 ## Credits
 
-Made by John Christensen ([@Tikishark777](https://github.com/Tikishark777)).
+Made by John Christensen ([@Tikishark777](https://github.com/Tikishark777)). The TikiShark clock case is my own design.
 
 The display wiring follows the layout used in [SkyOrb](https://github.com/GulfCoastMaker/SkyOrb) by GulfCoastMaker.
 
