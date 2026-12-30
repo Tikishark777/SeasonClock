@@ -93,7 +93,7 @@ Both displays share the same SCL and SDA pins. Each display has its own RES, DC,
 
 ## The case (optional)
 
-The software runs on the bare boards, so any housing will do. I designed the TikiShark clock case to hold them: one body with swappable faceplates, including a SeasonClock plate. The plates come thin or thick, in one color or three, so pick whichever you like. It will be on MakerWorld.
+The software runs on the bare boards, so any housing will do. I designed the TikiShark clock case to hold them: one body with swappable faceplates, including a SeasonClock plate. The plates come thin or thick, in one color or three, so pick whichever you like. [Get the case free on MakerWorld](https://makerworld.com/en/models/3955491-esp32-dual-display-desk-clock-swappable-faceplate).
 
 ![The TikiShark clock case with the SeasonClock faceplate (render)](case.png)
 
@@ -167,6 +167,10 @@ If you fork the repository, GitHub Actions will build the firmware and publish y
 ## Good to know
 
 Each clock makes its own setup password the first time it starts. The settings page has no password until you add one on the Wi-Fi tab. The clock serves plain HTTP, so the password keeps out casual changes but is not strong protection on a network you don't trust. Anyone who has the board in hand can read what is stored on it, including your Wi-Fi password.
+
+## More TikiShark clocks
+
+See [github.com/Tikishark777](https://github.com/Tikishark777) for my clocks, with many more to come.
 
 ## Credits
 
